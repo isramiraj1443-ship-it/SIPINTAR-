@@ -37,6 +37,10 @@
   var PROXY_MS      = Number(CFG.API_PROXY_TIMEOUT_MS) || 55000;
   /* Pensil Magic satu soal bukan pekerjaan ekspor massal: setiap tahap dibatasi. */
   var MAGIC_MS      = 50000;
+  /* Hotfix66 khusus simpan dashboard: tunggu jawaban proxy 55 dtk + margin
+     jaringan, bukan memotongnya di 45 dtk. Aksi lain tetap batas lama. */
+  var DASHBOARD_SAVE_MS = 62000;
+  function isDashboardSave(action) { return action === 'saveDashboardInfo'; }
   function isMagic(action) { return action === 'perbaikiSoalKognitifAI' || action === 'verifikasiLevelKognitifAI'; }
   var VERBOSE       = CFG.API_DEBUG === true;
   var MAX_PROXY_BYTES = Number(CFG.API_PROXY_MAX_BYTES) || 3500000;
@@ -83,7 +87,7 @@
   ];
 
   /* --- Aksi yang dilarang diulang-otomatis (efek samping permanen) --- */
-  var NEVER_RETRY = ['submitExam', 'syncAnswers', 'logViolation', 'saveEssayGrade',
+  var NEVER_RETRY = ['saveDashboardInfo', 'submitExam', 'syncAnswers', 'logViolation', 'saveEssayGrade',
     'saveImportedQuestions', 'saveAIQuestions', 'kumpulPenugasanSiswa', 'perbaikiSoalKognitifAI', 'simpanPaketMateri', 'verifikasiLevelKognitifAI', 'uploadGambarJawaban', 'rilisKisiDariBankSoal'];
 
   var STORE_KEY = 'sipintar_api_channel_v1';
@@ -265,7 +269,7 @@
     if (channel === 'proxy') {
       url = PROXY_URL;
       headers = { 'Content-Type': 'text/plain;charset=utf-8', 'X-Sipintar-Action': action };
-      timeout = Math.min(opts.timeout, PROXY_MS);
+      timeout = Math.min(opts.timeout, isDashboardSave(action) ? Math.max(PROXY_MS, DASHBOARD_SAVE_MS) : PROXY_MS);
       payload.via = 'proxy';
     } else {
       url = GAS_URL;
@@ -325,9 +329,16 @@
           e3.action = action;
           e3.channel = channel;
           e3.__appError = true;
+          e3.timeout = !!(data.error && data.error.timeout);
+          e3.outcomeUnknown = !!((data.meta && data.meta.outcomeUnknown) || (data.error && data.error.outcomeUnknown));
+          e3.code = (data.error && data.error.code) || '';
           throw e3;
         }
         return { data: revive(data.data), meta: data.meta || {}, channel: channel, bytes: bytes };
+    }).catch(function (err) {
+      err.action = action; err.channel = channel;
+      if (isDashboardSave(action) && (err.__transport || err.timeout || err.outcomeUnknown)) err.outcomeUnknown = true;
+      throw err;
     });
   }
 
@@ -341,6 +352,7 @@
    */
   function sipRequest(action, args, opts) {
     opts = Object.assign({}, opts || {});
+    if (isDashboardSave(action) && opts.timeout == null) opts.timeout = DASHBOARD_SAVE_MS;
     if (isMagic(action)) opts.timeout = Math.min(MAGIC_MS, Math.max(1, Number(opts.timeout) || MAGIC_MS));
     var besar = (opts.bytes || 0) > MAX_PROXY_BYTES;
     var utama = saluranUtama();
@@ -356,7 +368,7 @@
     if (utama === 'direct' && !hasDirect()) utama = 'proxy';
 
     var cadangan = (MODE === 'auto') ? saluranCadangan(utama) : null;
-    var bolehPindah = cadangan && canRetry(action);
+    var bolehPindah = opts.retry !== false && cadangan && canRetry(action);
 
     log('→', action, 'saluran:', utama, bolehPindah ? '(boleh pindah ke ' + cadangan + ')' : '');
 
@@ -369,7 +381,7 @@
          Server menolak SEBELUM menjalankan apa pun, jadi aman dicoba di jalur lain
          untuk aksi apa saja; jalur yang berhasil diingat 10 menit. */
       var cadUsang = saluranCadangan(utama);
-      if (MODE === 'auto' && cadUsang && err && err.__appError && /tidak terdaftar di API/i.test(err.message || '')) {
+      if (opts.retry !== false && MODE === 'auto' && cadUsang && err && err.__appError && /tidak terdaftar di API/i.test(err.message || '')) {
         warn(action, 'tidak dikenal oleh server di jalur', utama, '(deployment lama?) → coba', cadUsang);
         return kirim(cadUsang, action, args, opts).then(function (hasil) {
           simpanSaluran(cadUsang);
@@ -399,7 +411,7 @@
   function jalankan(action, args, runner) {
     var t0 = Date.now();
     var opts = {
-      timeout: isMagic(action) ? MAGIC_MS : isSlow(action) ? SLOW_MS : TIMEOUT_MS,
+      timeout: isMagic(action) ? MAGIC_MS : isDashboardSave(action) ? DASHBOARD_SAVE_MS : isSlow(action) ? SLOW_MS : TIMEOUT_MS,
       cid: uid()
     };
     /* Kredensial sesi ditambahkan pada kontrak tulis/penilaian v3. Backend
@@ -449,6 +461,7 @@
       e.meta = err.meta || null;
       e.transport = !!err.__transport;
       e.timeout = !!err.timeout; e.cancelled = !!err.cancelled;
+      e.outcomeUnknown = !!err.outcomeUnknown; e.code = err.code || '';
       if (typeof runner._fail === 'function') {
         try { runner._fail.call(runner._user || null, e); }
         catch (eCb2) { warn('handler gagal error pada', action, eCb2); }
@@ -620,7 +633,7 @@
     config: function () {
       return {
         api: VERSION, mode: MODE, proxy: PROXY_URL, gas: GAS_URL ? GAS_URL.slice(0, 60) + '…' : '',
-        hasProxy: hasProxy(), hasDirect: hasDirect(), timeout: TIMEOUT_MS
+        hasProxy: hasProxy(), hasDirect: hasDirect(), timeout: TIMEOUT_MS, dashboardSaveTimeout: DASHBOARD_SAVE_MS, dashboardHotfix: '66'
       };
     }
   };
