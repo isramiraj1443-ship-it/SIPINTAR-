@@ -4056,7 +4056,7 @@ function renderSiswaNilai_() {
             escapeHtmlProfil_(it.tanggal || '-') + ' &nbsp; <i class="far fa-clock mr-1"></i>' +
             escapeHtmlProfil_(it.jam || '-') + '</p>' +
           '</div>' +
-          '<div class="px-5 py-4">' + sipNilaiRingSvg_(it.score, it.showNilai) + '</div>' +
+          '<div class="px-5 py-4">' + (it.scoreScale==='poin-bank-v1'&&window.sipSkorBankRing_?sipSkorBankRing_(it):sipNilaiRingSvg_(it.score, it.showNilai)) + '</div>' +
           '<div class="px-5 pb-5 space-y-3">' +
             '<p class="text-sm text-slate-600 leading-relaxed text-center">' + escapeHtmlProfil_(it.deskripsi || '') + '</p>' +
             '<div class="rounded-2xl bg-gradient-to-br from-sky-50 to-indigo-50 border border-sky-100 p-4">' +
@@ -7180,7 +7180,7 @@ Jawaban: A
                         </span>
                         <input type="number" name="point" id="input-point" 
                             class="pl-10 w-full border border-slate-200 p-3 rounded-xl bg-slate-50 focus:bg-white outline-none focus:ring-2 focus:ring-blue-500 transition font-bold text-slate-700" 
-                            placeholder="Default: 10" value="10" min="0.1" step="0.1">
+                            placeholder="Poin maksimum soal" value="10" min="0.0001" step="0.0001">
                     </div>
                </div>
              </div>
@@ -7991,7 +7991,7 @@ function handleAddQuestion(e) {
 
       if (txt && txt.trim() !== "") {
         statements.push(txt);
-        keys[idx] = k;
+        keys[statements.length - 1] = k; // indeks sesuai pernyataan yang benar-benar tersimpan
       }
     });
 
@@ -8597,7 +8597,7 @@ function renderInternalTable() {
     } else if (isDone) {
       // --- KONDISI 2: SELESAI NORMAL ---
       statusBadge = `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100 uppercase tracking-wide"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Selesai</span>`;
-      scoreColor = r.score >= 75 ? 'text-emerald-600' : (r.score < 50 ? 'text-red-600' : 'text-orange-600');
+      scoreColor = r.scoreScale==='poin-bank-v1'?'text-slate-700':r.score >= 75 ? 'text-emerald-600' : (r.score < 50 ? 'text-red-600' : 'text-orange-600');
 
       actionBtn = `
              <div class="flex items-center justify-end gap-2">
@@ -8645,7 +8645,7 @@ function renderInternalTable() {
               </div>
           </td>
           <td class="p-5">
-              <div class="text-lg font-black ${scoreColor} tracking-tight">${r.score}</div>
+              <div class="text-lg font-black ${scoreColor} tracking-tight">${window.sipSkorBankLabel_?sipSkorBankLabel_(r):r.score}</div>
           </td>
           <td class="p-5 text-center">${statusBadge}</td>
           <td class="p-5 text-center">${validasiSelectHtml_(r)}</td>
@@ -9055,6 +9055,8 @@ function executeExcelRecapDownload(tpl) {
         result.startTime,
         result.submitTime
     ]);
+    const useBankScores=(allResultsData||[]).some(r=>r.scoreScale==='poin-bank-v1');
+    if(useBankScores){headers[4]='Poin Diperoleh';headers.splice(5,0,'Maksimum Paket (Poin)');dataForSheet.forEach((row,i)=>{const r=allResultsData[i];if(r.pending)row[4]='Belum mengumpulkan';else if(r.scoringValid===false)row[4]='Periksa poin';row.splice(5,0,r.maxPoints==null?'Belum tersedia':r.maxPoints);});}
     const sign = [
       [''],
       [(tpl.city ? (tpl.city + ', ') : '') + new Date().toLocaleDateString('id-ID')],
@@ -9074,6 +9076,7 @@ function executeExcelRecapDownload(tpl) {
       { s: { r: 5, c: 0 }, e: { r: 5, c: 7 } },
       { s: { r: 6, c: 0 }, e: { r: 6, c: 7 } }
     ];
+    if(useBankScores)(ws['!merges']||[]).forEach(m=>m.e.c=8);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Rekap Hasil');
     XLSX.writeFile(wb, `Rekap_Hasil_${cleanFileName}.xlsx`);
@@ -9152,7 +9155,7 @@ function viewStudentAnswers(responseId) {
   // 3. Panggil Backend Google Apps Script
   const paintViewAnswers = (res) => {
       if (!res || !res.success) {
-        if (cachedAns && cachedAns.success) return;
+        if (cachedAns && cachedAns.success && cachedAns.scoreScale!=='poin-bank-v1') return;
         content.innerHTML = `
                     <div class="flex flex-col items-center justify-center h-64 text-red-500">
                         <i class="fas fa-exclamation-triangle text-4xl mb-3"></i>
@@ -9166,7 +9169,7 @@ function viewStudentAnswers(responseId) {
       title.innerHTML = `
                 <div class="flex justify-between items-center w-full">
                     <span class="truncate max-w-[60%]">Jawab: ${res.name}</span>
-                    <span class="bg-blue-600 text-white px-3 py-1 rounded text-sm shadow whitespace-nowrap">Nilai Akhir: ${res.finalScore}</span>
+                    <span class="bg-blue-600 text-white px-3 py-1 rounded text-sm shadow whitespace-nowrap">Nilai Akhir: ${window.sipSkorBankLabel_?sipSkorBankLabel_(res,'finalScore'):res.finalScore}</span>
                 </div>`;
 
       let html = '<div class="space-y-4">';
@@ -9186,7 +9189,7 @@ function viewStudentAnswers(responseId) {
           let studentAnswerHTML = '';
           let keyAnswerHTML = '';
 
-          let pointClean = Number.isInteger(item.point) ? item.point : parseFloat(item.point).toFixed(2);
+          let pointClean = Number.isInteger(item.point) ? item.point : parseFloat(item.point).toFixed(res.scoreScale==='poin-bank-v1'?4:2);
           
           // Badge poin ditampilkan untuk SEMUA tipe soal termasuk Esai
           const isEssayGraded  = item.type === 'Esai' && (item.essayGraded === true || (item.essayGraded == null && item.point > 0));
@@ -9320,16 +9323,16 @@ function viewStudentAnswers(responseId) {
             <div class="grid grid-cols-2 gap-2 text-sm mb-3">
               <div class="flex justify-between px-3 py-2 rounded-lg bg-slate-50 border border-slate-200">
                 <span class="text-slate-500">Poin Objektif (PG/BS/JODOH)</span>
-                <span class="font-bold text-slate-700">${Number(totalObjektif.toFixed(2))}</span>
+                <span class="font-bold text-slate-700">${Number(totalObjektif.toFixed(res.scoreScale==='poin-bank-v1'?4:2))}</span>
               </div>
               <div class="flex justify-between px-3 py-2 rounded-lg ${adaEsaiBelumDinilai ? 'bg-amber-50 border border-amber-200' : 'bg-emerald-50 border border-emerald-200'}">
                 <span class="${adaEsaiBelumDinilai ? 'text-amber-600' : 'text-emerald-600'}">Poin Esai (Koreksi Guru)</span>
-                <span class="font-bold ${adaEsaiBelumDinilai ? 'text-amber-600' : 'text-emerald-700'}">${adaEsaiBelumDinilai ? '(Belum)' : Number(totalEsai.toFixed(2))}</span>
+                <span class="font-bold ${adaEsaiBelumDinilai ? 'text-amber-600' : 'text-emerald-700'}">${adaEsaiBelumDinilai ? '(Belum)' : Number(totalEsai.toFixed(res.scoreScale==='poin-bank-v1'?4:2))}</span>
               </div>
             </div>
             <div class="flex justify-between items-center px-4 py-3 rounded-xl bg-blue-600 text-white font-bold">
-              <span>Total Poin: ${Number(totalPerolehan.toFixed(2))} / ${totalBobot}</span>
-              <span class="text-xl">${res.finalScore}</span>
+              <span>Total Poin: ${Number(totalPerolehan.toFixed(res.scoreScale==='poin-bank-v1'?4:2))} / ${totalBobot}</span>
+              <span class="text-xl">${window.sipSkorBankLabel_?sipSkorBankLabel_(res,'finalScore'):res.finalScore}</span>
             </div>
           </div>`;
       }
@@ -9346,12 +9349,12 @@ function viewStudentAnswers(responseId) {
         window._answerDetailCache = window._answerDetailCache || {};
         window._answerDetailCache[String(responseId)] = res;
       }
-      if (cachedAns && cachedAns.success && (!res || !res.success)) return;
+      if (cachedAns && cachedAns.success && cachedAns.scoreScale!=='poin-bank-v1' && (!res || !res.success)) return;
       paintViewAnswers(res);
     })
     .withFailureHandler(error => {
       console.error(error);
-      if (cachedAns && cachedAns.success) return;
+      if (cachedAns && cachedAns.success && cachedAns.scoreScale!=='poin-bank-v1') return;
       title.innerText = "Error Sistem";
       content.innerHTML = `
                 <div class="flex flex-col items-center justify-center h-64 text-red-500">
@@ -9360,7 +9363,7 @@ function viewStudentAnswers(responseId) {
                    <p class="text-sm text-center px-4">Pastikan internet lancar atau refresh halaman.<br><span class="text-xs text-slate-400">${error.message}</span></p>
                 </div>`;
     })
-    .getStudentAnswerDetail(responseId);
+    .getStudentAnswerDetail(responseId, currentUser.userID, currentUser.token);
 }
 
 
@@ -9415,7 +9418,7 @@ function downloadStudentPDF(responseId, btnElement) {
     btnElement.disabled = false;
     btnElement.innerHTML = originalHtml;
     Swal.fire('Error', err.message, 'error');
-  }).generateStudentDetailPDF(responseId);
+  }).generateStudentDetailPDF(responseId, currentUser.userID, currentUser.token);
 }
 
 
@@ -9733,6 +9736,7 @@ function initStudentExam(examData) {
           }
 
           questions = res.questions;
+          if(window.sipSkorBankMuat_)sipSkorBankMuat_(res);
           answers = (res.savedAnswers && typeof res.savedAnswers === 'object') ? res.savedAnswers : {};
           try {
             const hasProgress = function(obj) {
@@ -11680,7 +11684,7 @@ function executeSubmission(forced, statusLabel, returnToLogin) {
         const scoreHtml = showScore
           ? `<div class="mt-5 p-5 bg-blue-50 border border-blue-100 rounded-2xl">
                  <p class="text-xs text-blue-500 uppercase font-bold tracking-wide">Nilai Anda</p>
-                 <p class="text-5xl font-black text-blue-700 mt-1">${res.score}</p>
+                 <p class="text-5xl font-black text-blue-700 mt-1">${window.sipSkorBankLabel_?sipSkorBankLabel_(res):res.score}</p>
              </div>`
           : (ok && !isCheat
             ? `<p class="text-sm text-slate-500 mt-4">Nilai tidak ditampilkan sesuai pengaturan admin/guru.</p>`
@@ -11852,7 +11856,7 @@ function pumpAnswerPrefetch() {
           window._answerPrefetchBusy = Math.max(0, window._answerPrefetchBusy - 1);
           pumpAnswerPrefetch();
         })
-        .getStudentAnswerDetail(rid);
+        .getStudentAnswerDetail(rid, currentUser.userID, currentUser.token);
     })(id);
   }
 }
@@ -15528,8 +15532,10 @@ function downloadSingleStudentAnswers(responseId, studentName) {
         // Total Poin Diperoleh = jumlah semua item.point
         // Soal Esai kini sudah memiliki point yang benar (didistribusi proporsional dari _manual_essay_score)
         // jika belum dikoreksi, point esai = 0
+        const isBankScores=res.scoreScale==='poin-bank-v1';
+        if(isBankScores&&(typeof res.finalScore!=='number'||typeof res.maxPoints!=='number'))throw new Error('Poin resmi/maksimum belum terkonfirmasi. Tidak membuat laporan berskala100.');
         const totalRawPoints = data.reduce((sum, item) => sum + (Number(item.point) || 0), 0);
-        const totalRawDisplay = Number(totalRawPoints.toFixed(2));
+        const totalRawDisplay = Number(totalRawPoints.toFixed(isBankScores?4:2));
 
         // Pisahkan untuk tampilan footer: poin objektif vs poin esai
         const totalObjectivePoints = data.reduce((sum, item) => item.type === 'Esai' ? sum : sum + (Number(item.point) || 0), 0);
@@ -15540,10 +15546,10 @@ function downloadSingleStudentAnswers(responseId, studentName) {
         const hasUngraded = data.some(item => item.type === 'Esai' && item.status === 'MENUNGGU KOREKSI');
 
         // Total Bobot Maksimal (Penyebut) — default bobot 10 jika tidak ada data
-        const totalMaxWeight = data.reduce((sum, item) => sum + (Number(item.weight || item.maxPoint || 10)), 0);
+        const totalMaxWeight = isBankScores?res.maxPoints:data.reduce((sum, item) => sum + (Number(item.weight || item.maxPoint || 10)), 0);
 
         // Nilai Hitungan (Simulasi)
-        const calculatedScore = totalMaxWeight > 0 ? Math.round((totalRawPoints / totalMaxWeight) * 100) : 0;
+        const calculatedScore = isBankScores?Number(totalRawPoints.toFixed(4)):(totalMaxWeight > 0 ? Math.round((totalRawPoints / totalMaxWeight) * 100) : 0);
 
         // Nilai Akhir Resmi (Dari Database) — sudah benar karena dihitung saveEssayGrade
         let officialScore = calculatedScore; 
@@ -15634,7 +15640,7 @@ function downloadSingleStudentAnswers(responseId, studentName) {
             [{ v: "ID Peserta", s: styleLabel }, { v: ": " + studentID, s: styleValue }, "", "", { v: "Tanggal Cetak", s: styleLabel }, { v: ": " + datePrinted, s: styleValue }, ""], 
             [""], 
             [{ v: "NILAI AKHIR ANDA", s: styleScoreLabel }], 
-            [{ v: officialScore, s: styleScoreBox }], 
+            [{ v: isBankScores?String(officialScore)+' / '+totalMaxWeight+' poin'+(res.essayComplete===false?' · sementara':''):officialScore, s: styleScoreBox }], 
             [""], 
             [
                 { v: "NO", s: headerTableStyle },
@@ -15647,13 +15653,14 @@ function downloadSingleStudentAnswers(responseId, studentName) {
             ]
         ];
 
+        if(isBankScores){ws_data[9].push({v:'MAKSIMUM SOAL',s:headerTableStyle});tableRows.forEach((row,i)=>row.push(Number(data[i].weight)));}
         // Masukkan Data Tabel
         tableRows.forEach(row => ws_data.push(row));
 
         // --- FOOTER DENGAN RUMUS & PERHITUNGAN ---
         
         // 1. Poin Objektif (PG/BS/JODOH)
-        ws_data.push(["", "", "", "", "", { v: "POIN OBJEKTIF (PG/BS/JODOH)", s: styleTotalLabel }, { v: Number(totalObjectivePoints.toFixed(2)), s: { font: { bold: true } } }]);
+        ws_data.push(["", "", "", "", "", { v: "POIN OBJEKTIF (PG/BS/JODOH)", s: styleTotalLabel }, { v: Number(totalObjectivePoints.toFixed(isBankScores?4:2)), s: { font: { bold: true } } }]);
         
         // 2. Poin Esai (dari koreksi guru, proporsional)
         const essayLabel = (!hasUngraded) ? `POIN ESAI (KOREKSI GURU)` : `POIN ESAI (BELUM DIKOREKSI)`;
@@ -15661,7 +15668,7 @@ function downloadSingleStudentAnswers(responseId, studentName) {
         const essayBg    = (!hasUngraded) ? "EEF4FF" : "FFF3CD";
         ws_data.push(["", "", "", "", "", 
           { v: essayLabel, s: { font: { bold: true }, fill: { fgColor: { rgb: essayBg } } } }, 
-          { v: Number(essayBonus.toFixed(2)), s: { font: { bold: true, color: { rgb: essayColor } } } }
+          { v: Number(essayBonus.toFixed(isBankScores?4:2)), s: { font: { bold: true, color: { rgb: essayColor } } } }
         ]);
 
         // 3. Total Poin Diperoleh (Objektif + Esai)
@@ -15671,10 +15678,10 @@ function downloadSingleStudentAnswers(responseId, studentName) {
         ws_data.push(["", "", "", "", "", { v: "TOTAL BOBOT MAKSIMAL", s: styleTotalLabel }, { v: totalMaxWeight, s: { font: { bold: true } } }]);
 
         // 5. Rumus Nilai
-        ws_data.push(["", "", "", "", "", { v: "RUMUS NILAI", s: styleTotalLabel }, { v: "(Skor / Bobot) x 100", s: styleCalc }]);
+        ws_data.push(["", "", "", "", "", { v: "RUMUS NILAI", s: styleTotalLabel }, { v: isBankScores?"Jumlah poin tiap soal (tanpa konversi)":"(Skor / Bobot) x 100", s: styleCalc }]);
 
         // 6. Simulasi Hitungan
-        const calcString = `(${totalRawDisplay} / ${totalMaxWeight}) x 100 = ${calculatedScore}`;
+        const calcString = isBankScores?`Jumlah poin = ${totalRawDisplay}; maksimum paket = ${totalMaxWeight}`:`(${totalRawDisplay} / ${totalMaxWeight}) x 100 = ${calculatedScore}`;
         ws_data.push(["", "", "", "", "", { v: "PERHITUNGAN", s: styleTotalLabel }, { v: calcString, s: styleCalc }]);
 
         // 7. Nilai Akhir (Final)
@@ -15689,6 +15696,7 @@ function downloadSingleStudentAnswers(responseId, studentName) {
         ws_data.push(["", "( ........................ )", "", "", "", "( ........................ )", ""]);
 
         // --- E. EKSEKUSI ---
+        if(isBankScores)ws_data.forEach(row=>row.forEach(cell=>{if(cell&&typeof cell==='object'&&Object.prototype.hasOwnProperty.call(cell,'v'))cell.t=typeof cell.v==='number'?'n':'s';}));
         const ws = XLSX.utils.aoa_to_sheet(ws_data);
         
         // Lebar Kolom
@@ -15706,6 +15714,7 @@ function downloadSingleStudentAnswers(responseId, studentName) {
             { s: { r: ttdRowStart, c: 5 }, e: { r: ttdRowStart, c: 6 } }, { s: { r: ttdRowStart+1, c: 5 }, e: { r: ttdRowStart+1, c: 6 } }, { s: { r: ttdRowStart+5, c: 5 }, e: { r: ttdRowStart+5, c: 6 } }
         ];
 
+        if(isBankScores){ws['!cols'].push({wpx:110});(ws['!merges']||[]).forEach(m=>{if([0,1,6].includes(m.s.r))m.e.c=7;if(m.s.r===7){m.s.c=0;m.e.c=7;}});}
         // Border
         const tableStartRow = 9; 
         const tableEndRow = tableStartRow + tableRows.length + 7; // +7 baris footer (poin objektif, poin esai, total, bobot, rumus, perhitungan, nilai akhir)
@@ -15738,7 +15747,7 @@ function downloadSingleStudentAnswers(responseId, studentName) {
       }
     })
     .withFailureHandler(err => Swal.fire('Error Server', err.message, 'error'))
-    .getStudentAnswerDetails(responseId);
+    .getStudentAnswerDetails(responseId, currentUser.userID, currentUser.token);
 }
 
 // Fungsi untuk memuat Editor TinyMCE
@@ -15820,6 +15829,7 @@ function showStudentResultPage(loginRes) {
         return;
       }
 
+      if(res.scoreScale==='poin-bank-v1'&&window.sipSkorBankHasilHalaman_){sipSkorBankHasilHalaman_(res);return;}
       const details = res.data || [];
 
       // ─── 1. Cek status esai langsung dari item.status (lebih akurat) ───────
@@ -16985,6 +16995,7 @@ const SP_TYPES_META = [
 // Bangun HTML panel (baris per jenis soal + ringkasan)
 function spBuildPanelHTML(config, stats, prefix) {
   const cfg = config || {};
+  const rawBank=!!(window.sipSkorBankAcakRaw_&&sipSkorBankAcakRaw_(prefix));
   let rows = '';
   SP_TYPES_META.forEach(m => {
     const s = stats ? stats[m.key] : null;
@@ -17001,7 +17012,7 @@ function spBuildPanelHTML(config, stats, prefix) {
     if (available === null) availBadge = '<span class="sp-badge" style="background:#f1f5f9;color:#64748b;">bank: belum ada data</span>';
     else if (available === 0) availBadge = '<span class="sp-badge" style="background:#fef2f2;color:#dc2626;">bank kosong</span>';
     else availBadge = '<span class="sp-badge" style="background:#ecfdf5;color:#059669;">' + available + ' soal tersedia</span>';
-    const sub = active
+    const sub = rawBank?'<p class="text-[11px] text-slate-400 mt-0.5">Poin asli Bank Soal; maksimum mengikuti semua soal terpilih, tidak dirata-ratakan.'+((available!==null&&count>available)?' Kuota melebihi stok; simpan ditolak, bukan dipangkas.':'')+'</p>':active
       ? '<p class="text-[11px] text-slate-400 mt-0.5">'
         + (avg !== null ? 'Bobot dinormalisasi &asymp; <b>' + avg + '</b> per soal &rarr; total bobot sama untuk semua siswa' : 'Bobot dinormalisasi ke rata-rata bank')
         + ((available !== null && available > 0 && count > available) ? ' <span class="text-red-400 font-bold">(melebihi bank, akan dibatasi)</span>' : '')
@@ -17083,6 +17094,7 @@ function spUpdateSummary(prefix) {
   const cfg = spReadConfig(prefix);
   const parts = SP_TYPES_META.filter(m => cfg[m.key] > 0).map(m => cfg[m.key] + ' ' + m.label);
   const total = SP_TYPES_META.reduce((s, m) => s + (cfg[m.key] || 0), 0);
+  if(window.sipSkorBankAcakRaw_&&sipSkorBankAcakRaw_(prefix)){el.textContent=(total>0?String(total)+' soal acak per siswa: '+parts.join(', ')+'. ':'Semua soal bank tampil. ')+'Poin asli setiap soal dipertahankan. Maksimum paket mengikuti soal terpilih dan dapat berbeda antarpeserta; nilai dan peringkat memakai poin mentah.';return;}
   el.innerHTML = total > 0
     ? `<i class="fas fa-bolt text-violet-500"></i> <b>${total} soal acak</b> per siswa &rarr; ${parts.join(' &middot; ')}. Kombinasi berbeda untuk tiap siswa, jumlah &amp; total bobot per jenis <b>sama</b>.`
     : `<i class="fas fa-circle-info text-slate-400"></i> Soal acak nonaktif &mdash; semua soal pada bank tampil untuk seluruh siswa.`;
@@ -17104,7 +17116,7 @@ function openRandomConfigModal(prefillExamId) {
             <span class="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center text-lg shrink-0"><i class="fas fa-dice"></i></span>
             <div>
               <h3 class="font-bold text-white text-lg leading-tight">Soal Acak &amp; Kombinasi Soal</h3>
-              <p class="text-[11px] opacity-80">Pilih jenis soal &amp; jumlah per siswa &mdash; kombinasi berbeda, jumlah &amp; bobot sama</p>
+              <p class="text-[11px] opacity-80">Pilih jenis soal &amp; jumlah per siswa &mdash; poin mengikuti skema ujian terpilih</p>
             </div>
           </div>
           <button onclick="closeRandomConfigModal()" class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/30 text-white flex items-center justify-center transition"><i class="fas fa-times"></i></button>
@@ -22097,7 +22109,7 @@ function sipSisipTandaGambar_() {
     kepala.innerHTML =
       '<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:12px">' +
         '<div><div style="font-size:.68rem;letter-spacing:.12em;text-transform:uppercase;color:#94a3b8">Nilai</div>' +
-        '<div style="font-size:1.9rem;font-weight:900;color:' + WARNA.emas + '">' + esc(res.nilai) + '</div></div>' +
+        '<div style="font-size:1.9rem;font-weight:900;color:' + WARNA.emas + '">' + esc(window.sipSkorBankLabel_?sipSkorBankLabel_(res,'nilai'):res.nilai) + '</div></div>' +
         '<div><div style="font-size:.68rem;letter-spacing:.12em;text-transform:uppercase;color:#94a3b8">Benar</div>' +
         '<div style="font-size:1.15rem;font-weight:800;color:#6ee7b7">' + esc(res.benar) + ' dari ' + esc(res.jumlah) + '</div></div>' +
         '<div style="margin-left:auto;font-size:.7rem;color:#94a3b8;max-width:15rem">' +
@@ -22110,10 +22122,12 @@ function sipSisipTandaGambar_() {
       daftar.appendChild(pesanIsi('Belum ada jawaban yang bisa ditampilkan.'));
     }
     data.forEach(function (it) {
+      var raw=res.scoreScale==='poin-bank-v1',tag=raw&&it.type==='Esai'?(it.essayGraded?'DINILAI':'BELUM DINILAI'):it.benar?'BENAR':raw&&it.point>0?'BENAR SEBAGIAN':'SALAH';
       var baris = el('div', 'sip-baris-soal ' + (it.benar ? 'benar' : 'salah'));
       baris.appendChild(el('div', 'sip-no', esc(it.number)));
       var isi = el('div', null,
-        '<span class="sip-tanda ' + (it.benar ? 'benar">BENAR' : 'salah">SALAH') + '</span>' +
+        '<span class="sip-tanda ' + (it.benar ? 'benar' : 'salah') + '">'+esc(tag)+'</span>' +
+        (raw?'<div class="sip-jawab">Poin: <b>'+esc(it.point)+' / '+esc(it.nilaiSoal)+'</b></div>':'') +
         '<div class="sip-ringkas">' + esc(it.ringkas || '(ringkasan soal tidak tersedia)') + '</div>' +
         '<div class="sip-jawab">Jawabanmu: <b>' + esc(it.jawabanSiswa) + '</b></div>' +
         (it.type ? '<div class="sip-jawab" style="color:#94a3b8">Jenis soal: ' + esc(it.type) + '</div>' : '')
@@ -22207,7 +22221,7 @@ function sipSisipTandaGambar_() {
     if (res.peringkatSaya) {
       bungkus.appendChild(el('div', 'sip-pk-saya',
         '<div><small>Peringkatmu</small><b>#' + esc(res.peringkatSaya) + '</b><span>dari ' + esc(res.jumlahPeserta) + ' peserta</span></div>' +
-        '<div><small>Nilaimu</small><b>' + esc(res.nilaiSaya) + '</b></div>'));
+        '<div><small>Nilaimu</small><b>' + esc(window.sipSkorBankLabel_?sipSkorBankLabel_({score:res.nilaiSaya,maxPoints:res.maxPointsSaya,scoreScale:res.maxPointsSaya!=null?'poin-bank-v1':null}):res.nilaiSaya) + '</b></div>'));
     } else if (String(s.role || '').toLowerCase() === 'siswa') {
       bungkus.appendChild(el('div', 'sip-pk-info', /progress/i.test(res.statusSaya || '') ?
         'Kamu masih mengerjakan ujian ini. Peringkatmu muncul setelah jawaban dikumpulkan.' :
@@ -22226,7 +22240,7 @@ function sipSisipTandaGambar_() {
           '<td class="sip-pk-no">' + medali(r.peringkat) + '</td>' +
           '<td>' + esc(r.nama) + (r.saya ? ' <span style="font-size:.66rem">(saya)</span>' : '') + '</td>' +
           '<td>' + esc(r.kelas || '-') + '</td>' +
-          '<td style="text-align:right;font-weight:900">' + esc(r.nilai) + '</td>' +
+          '<td style="text-align:right;font-weight:900">' + esc(window.sipSkorBankLabel_?sipSkorBankLabel_(r,'nilai'):r.nilai) + '</td>' +
           '<td style="text-align:right;color:#64748b;white-space:normal;font-size:.68rem">' + esc(r.dikumpulkan || '-') + '</td>';
         tbody.appendChild(tr);
       });
@@ -22376,9 +22390,11 @@ function sipSisipTandaGambar_() {
             (it.kelas ? ' · ' + esc(it.kelas) : '') + '</div>' +
           '<div class="sip-nilai-ket">' + esc(it.tanggal || '-') + ' · ' + esc(it.jam || '-') + '</div>';
         var kanan = el('div');
-        kanan.style.cssText = 'display:flex;align-items:center;gap:12px';
-        kanan.innerHTML = '<div class="sip-nilai-angka">' +
-          (it.score === null || it.score === undefined || it.score === '' ? '—' : esc(it.score)) + '</div>';
+        kanan.style.cssText = 'display:flex;align-items:center;gap:12px;flex-wrap:wrap;max-width:100%';
+        var raw = it.scoreScale === 'poin-bank-v1';
+        kanan.innerHTML = '<div class="sip-nilai-angka'+(raw?' sip-skor-student-visible':'')+'">' +
+          (it.score === null || it.score === undefined || it.score === '' ? '—' : esc(window.sipSkorBankLabel_?sipSkorBankLabel_(it,'score'):it.score)) +
+          (raw?'<small class="sip-skor-unit">Poin / maksimum paket</small>':'')+'</div>';
         var tb = el('button', 'sip-tb-emas', 'Details');
         tb.type = 'button';
         tb.onclick = function () { bukaReview(it.responseId || ''); };
@@ -23501,7 +23517,7 @@ function sipSisipTandaGambar_() {
   <!-- POIN PER PERTANYAAN (BANK SOAL) · sumber: web/bank-soal-poin.js -->
   <script id="sipintar-bank-soal-poin">
 /* =============================================================================
-   POIN PER PERTANYAAN (BANK SOAL)  ·  web/bank-soal-poin.js   (versi 1.0.0)
+   POIN PER PERTANYAAN (BANK SOAL)  ·  web/bank-soal-poin.js   (versi 1.1.0 · paket65)
    -----------------------------------------------------------------------------
    Perubahan alur pembuatan bank soal MENJODOHKAN & BENAR/SALAH:
 
@@ -23529,7 +23545,7 @@ function sipSisipTandaGambar_() {
     d.className = 'col-span-2';
     d.innerHTML =
       '<label class="text-[10px] text-amber-600 font-bold uppercase ml-1 mb-1 block">Poin</label>' +
-      '<input type="number" min="0" step="1" value="' + (nilai == null ? 1 : nilai) + '" ' +
+      '<input type="number" min="0" step="0.0001" value="' + (nilai == null ? 1 : nilai) + '" ' +
       'class="w-full border border-amber-300 p-2 rounded text-sm text-center focus:ring-1 ' +
       'focus:ring-amber-500 outline-none bg-amber-50">';
     return d;
@@ -23588,7 +23604,7 @@ function sipSisipTandaGambar_() {
     for (var i = 0; i < daftar.length; i++) {
       var baris = daftar[i].closest('.pair-row, .bs-row');
       var punyaIsi = baris && (
-        (jenis === 'JODOH' && baris.querySelector('.pair-left') && baris.querySelector('.pair-left').value.trim() !== '') ||
+        (jenis === 'JODOH' && baris.querySelector('.pair-left') && baris.querySelector('.pair-left').value.trim() !== '' && baris.querySelector('.pair-right') && baris.querySelector('.pair-right').value.trim() !== '') ||
         (jenis === 'BS' && baris.querySelector('.bs-text') && baris.querySelector('.bs-text').value.trim() !== '')
       );
       if (!punyaIsi) continue;
@@ -23598,7 +23614,7 @@ function sipSisipTandaGambar_() {
     }
     var kolomBobot = document.getElementById('input-point');
     if (kolomBobot) {
-      kolomBobot.value = String(Math.round(total * 100) / 100);
+      kolomBobot.value = String(Math.round(total * 10000) / 10000);
       kolomBobot.readOnly = true;
       kolomBobot.style.background = '#fffbeb';
     }
@@ -23678,7 +23694,37 @@ function sipSisipTandaGambar_() {
     hitungTotal();
   }
 
+  /* Paket65: rincian poin benar-benar ikut FormData dan disimpan server.
+     Kosong bukan nol. Pengacoh tanpa teks kiri tidak menambah maksimum. */
+  function siapkanSimpan() {
+    rapikanSemua();
+    var form=document.querySelector('#form-add-q form');if(!form)return;
+    var hidden=form.querySelector('input[name="subPointsJSON"]');if(!hidden){hidden=document.createElement('input');hidden.type='hidden';hidden.name='subPointsJSON';form.appendChild(hidden);}
+    var type=ambilJenis();hidden.value='';if(type!=='BS'&&type!=='JODOH')return;
+    var points=[];document.querySelectorAll(type==='BS'?'#bs-container .bs-row':'#pairs-container .pair-row').forEach(function(row){
+      var left=row.querySelector(type==='BS'?'.bs-text':'.pair-left'),right=row.querySelector(type==='BS'?'.bs-key':'.pair-right');
+      if(!left||!left.value.trim())return;if(type==='JODOH'&&(!right||!right.value.trim()))throw new Error('Lengkapi kunci pasangan yang memiliki teks kiri sebelum Simpan. Baris pengacoh hanya memakai kolom tengah.');
+      var input=row.querySelector(type==='BS'?'.sip-poin-bs':'.sip-poin-pair'),s=String(input&&input.value||'').trim().replace(',','.');
+      if(!/^\d+(?:\.\d{1,4})?$/.test(s)||!isFinite(Number(s))||Number(s)>1000000)throw new Error('Isi poin tiap pernyataan/pasangan: nol atau positif, maksimal empat desimal. Kosong bukan nol.');points.push(Number(s));
+    });
+    var sum=Math.round(points.reduce(function(s,n){return s+n;},0)*10000)/10000;
+    if(!points.length||sum<=0||sum>1000000)throw new Error('Isi pernyataan/pasangan dan total poin positif maksimal 1.000.000.');
+    hidden.value=JSON.stringify({v:'1.0.0',points:points});var total=document.getElementById('input-point');if(total)total.value=String(sum);
+  }
+  function pulihkanPoin(q) {
+    var type=q&&q.type;if(type!=='BS'&&type!=='JODOH')return;rapikanSemua();
+    var rows=Array.from(document.querySelectorAll(type==='BS'?'#bs-container .bs-row':'#pairs-container .pair-row')).filter(function(row){var n=row.querySelector(type==='BS'?'.bs-text':'.pair-left');return n&&n.value.trim();}),saved=q.subPoints&&q.subPoints.v==='1.0.0'&&Array.isArray(q.subPoints.points)?q.subPoints.points:null;
+    var total=Number(q.point),used=0;rows.forEach(function(row,i){var input=row.querySelector(type==='BS'?'.sip-poin-bs':'.sip-poin-pair');if(!input)return;var n=saved&&saved.length===rows.length?saved[i]:i===rows.length-1?Math.round((total-used)*10000)/10000:Math.round(total/rows.length*10000)/10000;input.value=String(n);used+=Number(n);});hitungTotal();
+    if(!saved){var note=document.getElementById('sip-poin-petunjuk');if(note){var warn=document.createElement('p');warn.className='sip-poin-lama-warning';warn.textContent='Data lama belum memiliki rincian poin subbutir. Isian awal dibagi dari total '+q.point+' poin; periksa pembagiannya sebelum Simpan. Tidak mengubah data bank sampai disimpan.';note.parentElement.appendChild(warn);}}
+  }
+  function pasangSimpanDanEdit(){
+    var submit=window.handleAddQuestion,edit=window.editQuestion;
+    if(typeof submit==='function')window.handleAddQuestion=async function(e){var args=arguments;try{siapkanSimpan();var type=ambilJenis();if(type==='BS'||type==='JODOH'){if(e)e.preventDefault();if(!window.sipSkorBankDukungan_||!await sipSkorBankDukungan_())throw new Error('Penyimpanan rincian poin belum didukung backend. Pasang backend paket65 dan muat ulang halaman Admin sebelum Simpan; bank belum diubah.');siapkanSimpan();}}catch(err){if(e)e.preventDefault();if(window.Swal)Swal.fire('Periksa poin Bank Soal',err.message,'warning');return false;}return submit.apply(this,args);};
+    if(typeof edit==='function')window.editQuestion=function(qStr){document.querySelectorAll('.sip-poin-lama-warning').forEach(function(n){n.remove();});var out=edit.apply(this,arguments);try{pulihkanPoin(typeof qStr==='object'?qStr:JSON.parse(decodeURIComponent(qStr)));}catch(e){}return out;};
+  }
+
   function mulai() {
+    pasangSimpanDanEdit();
     bungkusFungsi();
     rapikanSemua();
 
@@ -23705,7 +23751,8 @@ function sipSisipTandaGambar_() {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mulai);
   else mulai();
   window.sipHitungPoinSoal = hitungTotal;
-  window.SIPINTAR_POIN_VERSI = '1.0.0';
+  window.SIPINTAR_POIN_VERSI = '1.1.0';
+  window.sipPoinSiapkanSimpan_=siapkanSimpan;
 })();
 
   </script>
@@ -25033,15 +25080,17 @@ window.SIPINTAR_FITUR_NONAKTIF = {"pengawas":{"nonaktif":true,"aksi":["getPengaw
  function close(){var m=el('sip-paket-modal');if(m)m.hidden=true;document.body.classList.remove('sip-paket-open');S.seq++;S.proposal=null;S.busy=false;}
  function status(text){var n=el('sip-paket-status');if(n)n.textContent=text;}
  function busy(yes){S.busy=yes;['sip-paket-exam','sip-paket-total','sip-paket-hitung','sip-paket-simpan','sip-paket-nonaktif'].forEach(function(id){var n=el(id);if(n)n.disabled=yes||(id==='sip-paket-simpan'&&(!S.proposal||!el('sip-paket-setuju').checked))||(S.data&&S.data.terkunci&&id!=='sip-paket-exam');});}
- function table(proposal){return '<div class="sip-paket-table-scroll"><table><thead><tr><th>Materi</th><th>Bab / topik</th><th>Stok bank</th><th>Soal peserta</th><th>Bobot efektif / soal</th></tr></thead><tbody>'+proposal.kuota.map(function(g){return '<tr><td>'+esc(g.materi)+'</td><td>'+esc(g.bab)+'</td><td>'+Number(g.bankCount)+'</td><td><b>'+Number(g.jumlah)+'</b></td><td>'+Number(g.bobotEfektif).toLocaleString('id-ID',{maximumFractionDigits:4})+'</td></tr>';}).join('')+'</tbody><tfoot><tr><th colspan="2">Total</th><th>'+Number(proposal.bankCount)+'</th><th>'+Number(proposal.total)+'</th><th>'+proposal.kuota.reduce(function(s,g){return s+g.jumlah*g.bobotEfektif;},0).toLocaleString('id-ID',{maximumFractionDigits:4})+' total bobot</th></tr></tfoot></table></div>';}
+ function point(n){return typeof n==='number'&&isFinite(n)?n.toLocaleString('id-ID',{maximumFractionDigits:4}):'—';}
+ function table(proposal){var raw=proposal.skemaSkor==='poin-bank-v1',total=raw?(typeof proposal.minMaxPoints==='number'&&typeof proposal.maxMaxPoints==='number'?point(proposal.minMaxPoints)+(proposal.minMaxPoints===proposal.maxMaxPoints?'':'–'+point(proposal.maxMaxPoints))+' poin maksimum paket':'Mengikuti soal terpilih'):point(proposal.kuota.reduce(function(s,g){return s+g.jumlah*g.bobotEfektif;},0))+' total bobot';return '<div class="sip-paket-table-scroll"><table><thead><tr><th>Materi</th><th>Bab / topik</th><th>Stok bank</th><th>Soal peserta</th><th>'+(raw?'Poin asli / soal (rentang)':'Bobot efektif / soal')+'</th></tr></thead><tbody>'+proposal.kuota.map(function(g){return '<tr><td>'+esc(g.materi)+'</td><td>'+esc(g.bab)+'</td><td>'+Number(g.bankCount)+'</td><td><b>'+Number(g.jumlah)+'</b></td><td>'+(raw?point(g.poinTerkecil)+(g.poinTerkecil===g.poinTerbesar?'':'–'+point(g.poinTerbesar)):point(g.bobotEfektif))+'</td></tr>';}).join('')+'</tbody><tfoot><tr><th colspan="2">Total</th><th>'+Number(proposal.bankCount)+'</th><th>'+Number(proposal.total)+'</th><th>'+esc(total)+'</th></tr></tfoot></table></div>';}
+ function policyNotes(data){var raw=data&&data.skemaSkor==='poin-bank-v1',consent=el('sip-paket-persetujuan-teks'),note=el('sip-paket-aturan-poin');if(consent)consent.textContent=!data?'Pilih ujian untuk memeriksa kuota dan skema poin sebelum menyetujui.':raw?'Saya telah memeriksa total, kuota setiap materi/bab, dan poin asli Bank Soal. Poin tidak dirata-ratakan; maksimum mengikuti soal terpilih dan dapat berbeda antarpeserta. Simpan sebagai draf untuk dirilis bersama kisi-kisi yang sudah ditinjau.':'Saya telah memeriksa total, kuota setiap materi/bab, dan normalisasi bobot: tiap soal memakai rata-rata bobot asli soal dalam babnya (bank tetap utuh). Simpan sebagai draf untuk dirilis bersama kisi-kisi yang sudah ditinjau.';if(note)note.textContent='Minimal satu soal per bab; sisa dibagi proporsional menurut stok bank. Sistem menolak stok/total yang tidak cukup, bukan memotong jumlah. '+(!data?'Skema penilaian ditampilkan setelah ujian dimuat.':raw?'Nilai utama dan peringkat memakai poin mentah. Maksimum paket menjumlahkan poin asli semua soal yang terpilih, termasuk soal kosong. Rentang maksimum dihitung dari kombinasi poin asli, bukan rata-rata bobot bab.':'Jenis/level dalam bab bisa bervariasi; penilaian memakai bobot efektif per bab yang sama agar total bobot paket konsisten.');}
  function ensure(){
-  if(el('sip-paket-modal'))return;var m=document.createElement('div');m.id='sip-paket-modal';m.hidden=true;m.innerHTML='<div class="sip-paket-backdrop" data-paket-close></div><section class="sip-paket-dialog" role="dialog" aria-modal="true" aria-labelledby="sip-paket-title"><header><div><small>BANK SOAL → KISI-KISI → PAKET PESERTA</small><h2 id="sip-paket-title">Soal Acak Berbasis Materi/Bab</h2></div><button type="button" data-paket-close aria-label="Tutup">×</button></header><div class="sip-paket-body"><p class="sip-soal-note">Acak berarti <b>memilih soal dari setiap bab</b>, bukan hanya mengubah urutan. Admin mengisi total; sistem mengusulkan kuota yang sama untuk semua peserta. Pilihan soal dapat berbeda atau sama. Paket yang sudah diterima tidak diacak ulang saat reload.</p><label>Ujian<select id="sip-paket-exam"><option value="">— Pilih ujian —</option></select></label><div id="sip-paket-ringkasan"></div><div class="sip-paket-total-row"><label>Total soal tiap peserta<input id="sip-paket-total" type="number" min="1" step="1" inputmode="numeric"></label><button type="button" id="sip-paket-hitung">Hitung usulan pembagian</button></div><div id="sip-paket-usulan"><p>Pilih ujian dan hitung pembagian terlebih dahulu.</p></div><label class="sip-ai-check"><input type="checkbox" id="sip-paket-setuju"> Saya telah memeriksa total, kuota setiap materi/bab, dan normalisasi bobot: tiap soal memakai rata-rata bobot asli soal dalam babnya (bank tetap utuh). Simpan sebagai draf untuk dirilis bersama kisi-kisi yang sudah ditinjau.</label><p id="sip-paket-status" role="status" aria-live="polite"></p><div class="sip-paket-actions"><button type="button" id="sip-paket-simpan" disabled>Simpan pembagian draf</button><button type="button" id="sip-paket-ke-kisi">Buka Kisi-Kisi & Review</button><button type="button" id="sip-paket-nonaktif">Nonaktifkan mode materi</button><button type="button" id="sip-paket-lama">Pengaturan per jenis (lama)</button></div><p class="sip-soal-note">Minimal satu soal per bab; sisa dibagi proporsional menurut stok bank. Sistem menolak stok/total yang tidak cukup, bukan memotong jumlah. Jenis/level dalam bab bisa bervariasi; penilaian memakai bobot efektif per bab yang sama agar total bobot paket konsisten.</p></div></section>';document.body.appendChild(m);
+  if(el('sip-paket-modal'))return;var m=document.createElement('div');m.id='sip-paket-modal';m.hidden=true;m.innerHTML='<div class="sip-paket-backdrop" data-paket-close></div><section class="sip-paket-dialog" role="dialog" aria-modal="true" aria-labelledby="sip-paket-title"><header><div><small>BANK SOAL → KISI-KISI → PAKET PESERTA</small><h2 id="sip-paket-title">Soal Acak Berbasis Materi/Bab</h2></div><button type="button" data-paket-close aria-label="Tutup">×</button></header><div class="sip-paket-body"><p class="sip-soal-note">Acak berarti <b>memilih soal dari setiap bab</b>, bukan hanya mengubah urutan. Admin mengisi total; sistem mengusulkan kuota yang sama untuk semua peserta. Pilihan soal dapat berbeda atau sama. Paket yang sudah diterima tidak diacak ulang saat reload.</p><label>Ujian<select id="sip-paket-exam"><option value="">— Pilih ujian —</option></select></label><div id="sip-paket-ringkasan"></div><div class="sip-paket-total-row"><label>Total soal tiap peserta<input id="sip-paket-total" type="number" min="1" step="1" inputmode="numeric"></label><button type="button" id="sip-paket-hitung">Hitung usulan pembagian</button></div><div id="sip-paket-usulan"><p>Pilih ujian dan hitung pembagian terlebih dahulu.</p></div><label class="sip-ai-check"><input type="checkbox" id="sip-paket-setuju"> <span id="sip-paket-persetujuan-teks">Pilih ujian untuk memeriksa kuota dan skema poin sebelum menyetujui.</span></label><p id="sip-paket-status" role="status" aria-live="polite"></p><div class="sip-paket-actions"><button type="button" id="sip-paket-simpan" disabled>Simpan pembagian draf</button><button type="button" id="sip-paket-ke-kisi">Buka Kisi-Kisi & Review</button><button type="button" id="sip-paket-nonaktif">Nonaktifkan mode materi</button><button type="button" id="sip-paket-lama">Pengaturan per jenis (lama)</button></div><p class="sip-soal-note" id="sip-paket-aturan-poin">Skema penilaian ditampilkan setelah ujian dimuat.</p></div></section>';document.body.appendChild(m);
  }
  async function load(eid){
-  var seq=++S.seq;S.exam=eid;S.proposal=null;S.data=null;el('sip-paket-setuju').checked=false;el('sip-paket-usulan').textContent=eid?'Memuat stok dan status…':'Pilih ujian.';if(!eid){busy(false);return;}busy(true);
-  try{var r=await api('getPaketMateri',[eid]);if(seq!==S.seq||!admin()||!activeModal())return;S.data=r;plans[eid]=r;el('sip-paket-total').value=String(r.draft?r.draft.total:r.bankCount||'');el('sip-paket-total').max=r.bankCount;el('sip-paket-total').min=Math.max(1,r.groups.length);
+  var seq=++S.seq;S.exam=eid;S.proposal=null;S.data=null;el('sip-paket-setuju').checked=false;policyNotes(null);el('sip-paket-usulan').textContent=eid?'Memuat stok dan status…':'Pilih ujian.';if(!eid){busy(false);return;}busy(true);
+  try{var r=await api('getPaketMateri',[eid]);if(seq!==S.seq||!admin()||!activeModal())return;S.data=r;plans[eid]=r;policyNotes(r);el('sip-paket-total').value=String(r.draft?r.draft.total:r.bankCount||'');el('sip-paket-total').max=r.bankCount;el('sip-paket-total').min=Math.max(1,r.groups.length);
    el('sip-paket-ringkasan').innerHTML='<p><b>'+r.bankCount+' soal bank · '+r.groups.length+' bab</b> · '+(r.aktif?(r.rilis?'Paket telah dirilis':'Mode materi — perlu rilis valid'):'Mode materi belum aktif')+'</p>'+(r.belumBertopik?'<p class="sip-paket-warn">'+r.belumBertopik+' soal belum bertopik/valid. Isi materi/bab di editor atau lengkapi review kisi-kisi dulu.</p>':'')+(r.terkunci?'<p class="sip-paket-warn">Ujian sudah memiliki respons peserta. Konfigurasi tidak dapat diubah; gunakan salinan ujian. Paket dan jawaban lama tetap.</p>':'')+(!r.reviewLengkap?'<p class="sip-paket-warn">Klasifikasi kognitif belum seluruhnya disetujui. Pembagian boleh disiapkan sebagai draf; rilis menunggu review Admin.</p>':'');
-   el('sip-paket-usulan').innerHTML=r.draft?'<p>Pembagian terakhir disimpan (hitung ulang jika total/bank berubah):</p>'+table(r.draft):'<p>Masukkan total peserta, lalu hitung usulan. Tidak ada soal yang dihapus dari bank.</p>';
+   el('sip-paket-usulan').innerHTML=r.draft?(r.skemaSkor==='poin-bank-v1'&&r.draft.skemaSkor!=='poin-bank-v1'?'<p class="sip-paket-warn">Draf lama belum memakai poin asli. Hitung ulang, periksa, simpan dan rilis sebelum peserta mulai.</p>':'<p>Pembagian terakhir disimpan (hitung ulang jika total/bank berubah):</p>'+table(r.draft)):'<p>Masukkan total peserta, lalu hitung usulan. Tidak ada soal yang dihapus dari bank.</p>';
    el('sip-paket-lama').hidden=!!r.aktif;el('sip-paket-nonaktif').hidden=!r.aktif;status(r.message);busy(false);
   }catch(e){if(seq===S.seq){status(e.message);busy(false);}}
  }
@@ -26340,7 +26389,7 @@ window.SIPINTAR_FITUR_NONAKTIF = {"pengawas":{"nonaktif":true,"aksi":["getPengaw
         if (q && String(r.nama).toLowerCase().indexOf(q) < 0) return;
         n++;
         var tr = el('tr', r.peringkat <= 3 ? 'top' : null);
-        tr.innerHTML = '<td class="no">' + (r.peringkat <= 3 ? medali(r.peringkat) + ' ' : '') + esc(r.peringkat) + '</td><td>' + esc(r.nama) + '</td><td>' + esc(r.kelas) + '</td><td class="num"><b>' + esc(r.nilai) + '</b></td>' +
+        tr.innerHTML = '<td class="no">' + (r.peringkat <= 3 ? medali(r.peringkat) + ' ' : '') + esc(r.peringkat) + '</td><td>' + esc(r.nama) + '</td><td>' + esc(r.kelas) + '</td><td class="num"><b>' + esc(window.sipSkorBankLabel_?sipSkorBankLabel_(r,'nilai'):r.nilai) + '</b></td>' +
           '<td class="num">' + esc(r.peringkatKelas) + '</td><td class="opsional">' + esc(r.waktu || '-') + '</td><td class="opsional">' + esc(r.dikumpulkan || '-') + '</td>';
         tb.appendChild(tr);
       });
@@ -26360,12 +26409,18 @@ window.SIPINTAR_FITUR_NONAKTIF = {"pengawas":{"nonaktif":true,"aksi":["getPengaw
   }
   function tabelHtmlUnduh(judul, data, aturan) {
     var baris = data.map(function (r) {
-      return '<tr><td>' + esc(r.peringkat) + '</td><td>' + esc(r.nama) + '</td><td>' + esc(r.kelas) + '</td><td>' + esc(r.nilai) + '</td><td>' + esc(r.peringkatKelas) + '</td><td>' + esc(r.waktu || '') + '</td><td>' + esc(r.dikumpulkan || '') + '</td></tr>';
+      return '<tr><td>' + esc(r.peringkat) + '</td><td>' + esc(r.nama) + '</td><td>' + esc(r.kelas) + '</td><td>' + esc(window.sipSkorBankLabel_?sipSkorBankLabel_(r,'nilai'):r.nilai) + '</td><td>' + esc(r.peringkatKelas) + '</td><td>' + esc(r.waktu || '') + '</td><td>' + esc(r.dikumpulkan || '') + '</td></tr>';
     }).join('');
     return '<table border="1" cellspacing="0" cellpadding="4" style="border-collapse:collapse;font-family:Arial;font-size:11pt"><caption style="font-weight:bold;font-size:13pt;margin-bottom:6px">' + esc(judul) + '</caption>' +
       '<thead><tr style="background:#fde68a"><th>Peringkat</th><th>Nama</th><th>Kelas</th><th>Nilai</th><th>Peringkat Kelas</th><th>Waktu Pengerjaan</th><th>Dikumpulkan</th></tr></thead><tbody>' + baris + '</tbody></table><p style="font:10pt Arial;color:#475569">' + esc(aturan || '') + '</p>';
   }
   function unduhExcel(judul, data, aturan) {
+    if(data.some(function(r){return r.scoreScale==='poin-bank-v1';})){
+      if(!window.XLSX||!XLSX.utils||!XLSX.writeFile){alert('Pustaka Excel belum siap. Coba lagi; tidak mengunduh berkas HTML sebagai Excel.');return;}
+      var rows=[[judul],[],['Peringkat','Nama','Kelas','Poin Diperoleh','Maksimum Paket (Poin)','Peringkat Kelas','Waktu Pengerjaan','Dikumpulkan']];
+      data.forEach(function(r){rows.push([r.peringkat,r.nama,r.kelas,r.nilai,r.maxPoints,r.peringkatKelas,r.waktu||'',r.dikumpulkan||'']);});rows.push([],['Aturan',aturan||'']);
+      var ws=XLSX.utils.aoa_to_sheet(rows),wb=XLSX.utils.book_new();ws['!cols']=[{wch:13},{wch:28},{wch:13},{wch:19},{wch:24},{wch:18},{wch:22},{wch:23}];ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:7}}];XLSX.utils.book_append_sheet(wb,ws,'Peringkat');XLSX.writeFile(wb,namaBerkas(judul)+'.xlsx');return;
+    }
     var html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="UTF-8"></head><body>' + tabelHtmlUnduh(judul, data, aturan) + '<\/body><\/html>';
     var blob = new Blob(['\ufeff' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
     var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = namaBerkas(judul) + '.xls';
@@ -26622,7 +26677,7 @@ window.SIPINTAR_FITUR_NONAKTIF = {"pengawas":{"nonaktif":true,"aksi":["getPengaw
     }
     if (saya) {
       w.appendChild(el('div', 'sip-pk-saya', '<div><small>Peringkatmu</small><b>#' + esc(saya.peringkat) + '</b><span>dari ' + esc(data.length) + ' peserta</span></div>' +
-        '<div><small>Di kelas ' + esc(saya.kelas) + '</small><b>#' + esc(saya.peringkatKelas) + '</b></div><div><small>Nilaimu</small><b>' + esc(saya.nilai) + '</b></div>'));
+        '<div><small>Di kelas ' + esc(saya.kelas) + '</small><b>#' + esc(saya.peringkatKelas) + '</b></div><div><small>Nilaimu</small><b>' + esc(window.sipSkorBankLabel_?sipSkorBankLabel_(saya,'nilai'):saya.nilai) + '</b></div>'));
     } else if (res.catatanSaya) w.appendChild(el('div', 'sip-pk-info', esc(res.catatanSaya)));
     var tampil = mode === 'kelas' ? data.filter(function (r) { return r.kelas === kelasSaya; }) : data;
     var t = el('table', 'sip-tabel-peringkat');
@@ -26631,7 +26686,7 @@ window.SIPINTAR_FITUR_NONAKTIF = {"pengawas":{"nonaktif":true,"aksi":["getPengaw
     tampil.forEach(function (r) {
       var no = mode === 'kelas' ? r.peringkatKelas : r.peringkat, tr = el('tr', r.saya ? 'sip-saya' : null);
       tr.innerHTML = '<td class="sip-pk-no">' + medali(no) + '</td><td>' + esc(r.nama) + (r.saya ? ' <span style="font-size:.66rem">(saya)</span>' : '') + '</td><td>' + esc(r.kelas || '-') + '</td>' +
-        '<td style="text-align:right;font-weight:900">' + esc(r.nilai) + '</td><td style="text-align:right;color:#64748b;white-space:normal;font-size:.68rem">' + esc(r.dikumpulkan || '-') + '</td>';
+        '<td style="text-align:right;font-weight:900">' + esc(window.sipSkorBankLabel_?sipSkorBankLabel_(r,'nilai'):r.nilai) + '</td><td style="text-align:right;color:#64748b;white-space:normal;font-size:.68rem">' + esc(r.dikumpulkan || '-') + '</td>';
       tb.appendChild(tr);
     });
     t.appendChild(tb); w.appendChild(t);
@@ -29543,9 +29598,9 @@ window.SIPINTAR_FITUR_NONAKTIF = {"pengawas":{"nonaktif":true,"aksi":["getPengaw
  function inputs(){return Array.from(document.querySelectorAll('#grading-content input[data-sip-uraian-id]'));}
  function readValues(){
   var out=[],error=null;inputs().forEach(function(input){
-   var raw=input.value.trim(),n=Number(raw),max=Number(input.max),valid=raw!==''&&isFinite(n)&&n>=0&&n<=max,visibleError=!!raw&&!valid||input.validity.badInput;
-   input.setCustomValidity(valid?'':'Isi angka dari 0 sampai '+number(max)+' sesuai skor maksimum soal.');
-   input.setAttribute('aria-invalid',visibleError?'true':'false');var message=el(input.id+'-error');if(message){message.hidden=!visibleError;message.textContent='Nilai harus antara 0 dan '+number(max)+' poin. Skor tidak boleh melebihi maksimum soal.';}
+   var raw=input.value.trim(),n=Number(raw),max=Number(input.max),precise=!S.dto||S.dto.scoreScale!=='poin-bank-v1'||Math.abs(n-Math.round((n+Number.EPSILON)*10000)/10000)<1e-8,valid=raw!==''&&isFinite(n)&&n>=0&&n<=max&&precise,visibleError=!!raw&&!valid||input.validity.badInput;
+   input.setCustomValidity(valid?'':'Isi angka dari 0 sampai '+number(max)+' sesuai skor maksimum soal'+(!precise?' (maksimal empat desimal)':'')+'.');
+   input.setAttribute('aria-invalid',visibleError?'true':'false');var message=el(input.id+'-error');if(message){message.hidden=!visibleError;message.textContent='Nilai harus antara 0 dan '+number(max)+' poin. Skor tidak boleh melebihi maksimum soal.'+(!precise?' Gunakan maksimal empat desimal.':'');}
    if(!valid&&!error)error=input;out.push({id:input.getAttribute('data-sip-uraian-id'),score:valid?n:null});
   });return {items:out,error:error};
  }
@@ -29619,9 +29674,9 @@ window.SIPINTAR_FITUR_NONAKTIF = {"pengawas":{"nonaktif":true,"aksi":["getPengaw
   google.script.run.withSuccessHandler(function(res){
    if(!alive(seq,rid,actor))return;unlock();if(!res||!res.success){if(res&&res.stale){S.dto.canGrade=false;inputs().forEach(function(n){n.disabled=true;});summary();}Swal.fire('Koreksi belum tersimpan',res&&res.message||'Penyimpanan belum terkonfirmasi. Jangan reset siswa.','warning');return;}
    if(String(res.responseId)!==rid||!res.perNomor){Swal.fire('Konfirmasi tidak sesuai','Penyimpanan tidak terkonfirmasi untuk respons ini. Buka ulang panel Admin untuk memeriksa.','error');return;}
-   try{if(window._answerDetailCache)delete window._answerDetailCache[rid];if(window._essayPack&&window._essayPack.byResponse)delete window._essayPack.byResponse[rid];var rows=typeof allResultsData!=='undefined'?allResultsData:[];rows.forEach(function(r){if(String(r.responseId)===rid){r.score=res.finalScore;r.nilai=res.finalScore;}});}catch(e){}
+   try{if(window._answerDetailCache)delete window._answerDetailCache[rid];if(window._essayPack&&window._essayPack.byResponse)delete window._essayPack.byResponse[rid];var rows=typeof allResultsData!=='undefined'?allResultsData:[];rows.forEach(function(r){if(String(r.responseId)===rid){r.score=res.finalScore;r.nilai=res.finalScore;if(res.scoreScale==='poin-bank-v1'){r.scoreScale=res.scoreScale;r.maxPoints=res.maxPoints;r.totalPoints=res.totalPoints;r.essayComplete=res.essayComplete;r.scoringValid=true;}}});}catch(e){}
    S.dirty=false;if(res.data&&res.data.perNomor)render(res.data);else load(rid);
-   Swal.fire({title:'Nilai per nomor tersimpan',text:'Poin uraian '+number(res.essayTotal)+'. Nilai total ujian: '+number(res.finalScore)+'. Jawaban asli siswa tetap.',icon:'success'});
+   Swal.fire({title:'Nilai per nomor tersimpan',text:'Poin uraian '+number(res.essayTotal)+'. Nilai total ujian: '+(window.sipSkorBankLabel_?sipSkorBankLabel_(res,'finalScore'):number(res.finalScore))+'. Jawaban asli siswa tetap.',icon:'success'});
    /* Muat tabel Admin saja. Bukan refresh siswa/ujian. Isian yang sudah
       terkonfirmasi tetap ditampilkan untuk memeriksa setiap nomor. */
    var selected=el('select-result-exam');if(selected&&selected.value&&typeof window.loadResultsTable==='function')loadResultsTable(selected.value);
@@ -29633,22 +29688,24 @@ window.SIPINTAR_FITUR_NONAKTIF = {"pengawas":{"nonaktif":true,"aksi":["getPengaw
 
   </script>
 
-  <!-- NILAI KETUNTASAN PER MATA UJIAN, BAWAAN 75, KHUSUS ADMIN · sumber: web/nilai-ketuntasan.js -->
+  <!-- NILAI KETUNTASAN PER MATA UJIAN, KHUSUS ADMIN; SATUAN SESUAI SKEMA UJIAN · sumber: web/nilai-ketuntasan.js -->
   <script id="sipintar-nilai-ketuntasan">
-/* NILAI KETUNTASAN PER MATA UJIAN v1.0.0 — paket 63.
+/* NILAI KETUNTASAN PER MATA UJIAN v1.0.0 — paket65 (kompatibel63/64).
    Hanya Admin asli. Bawaan 75. Tidak mengubah penilai/validasi/peringkat,
    tampilan Nilai Saya, autosave, sesi atau layar ujian peserta. */
 (function(){
  'use strict';
  if(window.SIPINTAR_NILAI_KETUNTASAN_VERSI)return;
  window.SIPINTAR_NILAI_KETUNTASAN_VERSI='1.0.0';
- var old={form:window.initExamModalComponent,open:window.openExamModal,submit:window.handleExamSubmit,exams:window.renderExamForm,results:window.renderResults,load:window.loadResultsTable,table:window.renderInternalTable},S={cap:null,probe:null,formExam:null,busy:false,actor:'',panelId:'',panelCfg:null,seq:0};
+ var old={form:window.initExamModalComponent,open:window.openExamModal,submit:window.handleExamSubmit,exams:window.renderExamForm,results:window.renderResults,load:window.loadResultsTable,table:window.renderInternalTable},S={cap:null,probe:null,formExam:null,busy:false,actor:'',panelId:'',panelCfg:null,seq:0,rawCap:false};
  function el(id){return document.getElementById(id);}
  function user(){try{return typeof currentUser!=='undefined'?currentUser:window.currentUser;}catch(e){return window.currentUser;}}
  function admin(){var u=user();return !!(u&&u.userID&&u.token&&u.role==='Admin'&&!u._sipPeranTampilan);}
  function actor(){var u=user();return u?String(u.userID)+'|'+String(u.token)+'|'+String(u.role)+'|'+String(u._sipPeranTampilan||''):'';}
  function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
- function angka(v){var t=String(v==null?'':v).trim().replace(',','.');if(!/^\d+(?:\.\d{1,2})?$/.test(t))return null;var n=Number(t);return isFinite(n)&&n>=0&&n<=100?n:null;}
+ function angka(v,raw){var t=String(v==null?'':v).trim().replace(',','.');if(!/^\d+(?:\.\d{1,2})?$/.test(t))return null;var n=Number(t);return isFinite(n)&&n>=0&&n<=(raw?1000000000:100)?n:null;}
+ function rawForm(){return !S.formExam||!S.formExam.id||!!(config(S.formExam)&&config(S.formExam).satuan==='poin');}
+ function unit(cfg){return cfg&&cfg.satuan==='poin'?'poin mentah':'skala 0–100';}
  function fmt(n){return typeof n==='number'&&isFinite(n)?String(n).replace('.',','):'—';}
  function list(){try{return typeof cachedExams!=='undefined'&&Array.isArray(cachedExams)?cachedExams:[];}catch(e){return [];}}
  function find(id){return list().filter(function(x){return String(x.id)===String(id);})[0];}
@@ -29659,22 +29716,22 @@ window.SIPINTAR_FITUR_NONAKTIF = {"pengawas":{"nonaktif":true,"aksi":["getPengaw
  function putConfig(id,cfg){var ex=find(id);if(ex)ex.ketuntasanConfig=cfg;}
  function supports(){
   if(S.cap===true)return Promise.resolve(true);if(S.probe)return S.probe;
-  var who=actor();S.probe=api('apiInfo',[]).then(function(info){if(who!==actor()||!admin())return false;S.cap=!!(info&&info.nilaiKetuntasan&&info.nilaiKetuntasan.versi==='1.0.0'&&info.nilaiKetuntasan.hanyaAdmin);return S.cap;}).catch(function(){return false;}).finally(function(){S.probe=null;});return S.probe;
+  var who=actor();S.probe=api('apiInfo',[]).then(function(info){if(who!==actor()||!admin())return false;S.cap=!!(info&&info.nilaiKetuntasan&&info.nilaiKetuntasan.versi==='1.0.0'&&info.nilaiKetuntasan.hanyaAdmin);S.rawCap=!!(info&&info.skorBank&&info.skorBank.policy==='poin-bank-v1');return S.cap;}).catch(function(){return false;}).finally(function(){S.probe=null;});return S.probe;
  }
  function field(){
   var f=el('examForm');if(!f)return;
   if(!admin()){var gone=el('sip-ketuntasan-form');if(gone)gone.remove();return;}
   if(!el('sip-ketuntasan-form')){
    var box=document.createElement('section');box.id='sip-ketuntasan-form';box.className='sip-ket-box';
-   box.innerHTML='<label for="input-nilai-ketuntasan">Nilai Ketuntasan <span>khusus Admin · skala 0–100</span></label><input id="input-nilai-ketuntasan" name="nilaiKetuntasan" type="number" min="0" max="100" step="0.01" value="75" inputmode="decimal" required aria-describedby="sip-ketuntasan-form-help"><input type="hidden" name="ketuntasanSourceHash" id="input-ketuntasan-hash"><p id="sip-ketuntasan-form-help">Memeriksa dukungan backend…</p>';
+   box.innerHTML='<label for="input-nilai-ketuntasan">Nilai Ketuntasan <span id="sip-ketuntasan-form-unit">khusus Admin · skala 0–100</span></label><input id="input-nilai-ketuntasan" name="nilaiKetuntasan" type="number" min="0" max="100" step="0.01" value="75" inputmode="decimal" required aria-describedby="sip-ketuntasan-form-help"><input type="hidden" name="ketuntasanSourceHash" id="input-ketuntasan-hash"><p id="sip-ketuntasan-form-help">Memeriksa dukungan backend…</p>';
    var grids=f.querySelectorAll(':scope > .grid');if(grids[0])grids[0].after(box);else f.prepend(box);
   }
  }
  function fillField(data){
   field();var input=el('input-nilai-ketuntasan'),hash=el('input-ketuntasan-hash'),help=el('sip-ketuntasan-form-help');if(!input||!admin())return;
   var cfg=config(data),isEdit=!!(data&&data.id),valid=!!(S.cap&&(!isEdit||cfg&&cfg.sourceHash));
-  input.disabled=!valid;hash.value=cfg&&cfg.sourceHash||'';input.value=cfg&&typeof cfg.batas==='number'?String(cfg.batas):isEdit?'':'75';
-  help.textContent=!S.cap?'Backend ketuntasan belum terkonfirmasi. Pasang backend paket 63 terlebih dahulu.':isEdit&&!cfg?'Data batas belum dimuat. Tutup form, perbarui Jadwal Ujian, lalu buka lagi.':cfg&&!cfg.valid?cfg.message:'Nilai awal 75, dapat berbeda per mata ujian. Nilai akhir ≥ batas = Tuntas setelah koreksi lengkap. Hanya Admin yang melihat batas/status ini; bukan perintah remedial atau penilaian ulang.';
+  var raw=rawForm();input.disabled=!valid||raw&&!S.rawCap;hash.value=cfg&&cfg.sourceHash||'';input.value=cfg&&typeof cfg.batas==='number'?String(cfg.batas):raw?'75':isEdit?'':'75';input.required=isEdit||!raw;if(raw)input.removeAttribute('max');else input.max='100';input.placeholder=raw?'Isi batas poin manual':'';var label=el('sip-ketuntasan-form-unit');if(label)label.textContent='khusus Admin · '+(raw?'poin mentah':'skala 0–100');
+  help.textContent=raw?(S.rawCap?'Nilai awal75 poin dapat diubah manual, bukan75%. Berpedoman pada maksimum jumlah poin soal/paket, boleh lebih dari100. Nilai awal belum menjadi batas tersimpan sampai Admin menekan Simpan. Untuk ujian baru yang banknya belum diisi, boleh dikosongkan dahulu; belum ada status ketuntasan sampai batas disimpan.':'Pasang backend paket65 agar satuan poin mentah terkonfirmasi.'):!S.cap?'Backend ketuntasan belum terkonfirmasi. Pasang backend paket 63 terlebih dahulu.':isEdit&&!cfg?'Data batas belum dimuat. Tutup form, perbarui Jadwal Ujian, lalu buka lagi.':cfg&&!cfg.valid?cfg.message:'Nilai awal 75, dapat berbeda per mata ujian. Nilai akhir ≥ batas = Tuntas setelah koreksi lengkap. Hanya Admin yang melihat batas/status ini; bukan perintah remedial atau penilaian ulang.';
  }
  window.initExamModalComponent=function(){var out=old.form&&old.form.apply(this,arguments);field();return out;};
  window.openExamModal=function(data){
@@ -29689,8 +29746,8 @@ window.SIPINTAR_FITUR_NONAKTIF = {"pengawas":{"nonaktif":true,"aksi":["getPengaw
  };
  window.handleExamSubmit=function(e){
   if(admin()){
-   var input=el('input-nilai-ketuntasan'),v=input?angka(input.value):null,id=el('input-examId')&&el('input-examId').value;
-   if(!S.cap||!input||input.disabled||v===null||id&&!(el('input-ketuntasan-hash')||{}).value){e.preventDefault();e.stopPropagation();if(input)input.focus();fail('Periksa Nilai Ketuntasan',!S.cap?'Backend ketuntasan belum terkonfirmasi. Coba buka ulang form sesudah memasang backend paket 63.':'Isi angka 0–100 (maksimal dua desimal). Jika data batas belum dimuat, perbarui Jadwal Ujian lalu buka lagi. Kolom kosong bukan nilai 0.');return;}
+   var input=el('input-nilai-ketuntasan'),v=input?angka(input.value,rawForm()):null,id=el('input-examId')&&el('input-examId').value;
+   if(!S.cap||rawForm()&&!S.rawCap||!input||input.disabled||v===null&&!(rawForm()&&!id&&input.value.trim()==='')||id&&!(el('input-ketuntasan-hash')||{}).value){e.preventDefault();e.stopPropagation();if(input)input.focus();fail('Periksa Nilai Ketuntasan',!S.cap?'Backend ketuntasan belum terkonfirmasi. Coba buka ulang form sesudah memasang backend paket 63.':(rawForm()?'Isi batas poin mentah tidak negatif, maksimal dua desimal.':'Isi angka 0–100 (maksimal dua desimal).')+' Jika data batas belum dimuat, perbarui Jadwal Ujian lalu buka lagi. Kolom kosong bukan nilai 0.');return;}
   }
   return old.submit&&old.submit.apply(this,arguments);
  };
@@ -29707,8 +29764,8 @@ window.SIPINTAR_FITUR_NONAKTIF = {"pengawas":{"nonaktif":true,"aksi":["getPengaw
  async function editOnly(id){
   if(!admin()||S.busy)return;var who=actor();if(!await supports()){if(admin()&&actor()===who)fail('Backend belum siap','Pasang backend paket 63 terlebih dahulu. Tidak mengubah jadwal atau nilai peserta.');return;}
   try{await freshList();if(!admin()||actor()!==who)return;var ex=find(id),cfg=config(ex);if(!cfg||!cfg.sourceHash)throw new Error(cfg&&cfg.message||'Data batas belum tersedia. Perbarui daftar ujian.');
-   var result=await Swal.fire({title:'Nilai Ketuntasan',text:(ex.subject||id)+' · '+(ex.class||'')+' — khusus Admin, skala 0–100.',input:'number',inputValue:typeof cfg.batas==='number'?cfg.batas:'',inputAttributes:{min:'0',max:'100',step:'0.01','aria-label':'Nilai Ketuntasan'},showCancelButton:true,confirmButtonText:'Simpan Batas Saja',cancelButtonText:'Batal',inputValidator:function(v){return angka(v)===null?'Isi angka 0–100, maksimal dua desimal. Kosong bukan nilai 0.':undefined;}});
-   if(result.isConfirmed&&admin()&&actor()===who)await saveOnly(id,angka(result.value),cfg);
+   var raw=cfg.satuan==='poin',result=await Swal.fire({title:'Nilai Ketuntasan',text:(ex.subject||id)+' · '+(ex.class||'')+' — khusus Admin, '+unit(cfg)+'.'+(raw?' Batas mengikuti acuan maksimum soal/paket, bukan persentase.':''),input:'number',inputValue:typeof cfg.batas==='number'?cfg.batas:raw?75:'',inputAttributes:Object.assign({min:'0',step:'0.01','aria-label':'Nilai Ketuntasan'},raw?{}:{max:'100'}),showCancelButton:true,confirmButtonText:'Simpan Batas Saja',cancelButtonText:'Batal',inputValidator:function(v){return angka(v,raw)===null?'Isi batas '+unit(cfg)+', maksimal dua desimal. Kosong bukan nilai 0.':undefined;}});
+   if(result.isConfirmed&&admin()&&actor()===who)await saveOnly(id,angka(result.value,raw),cfg);
   }catch(e){if(admin()&&actor()===who)fail('Ketuntasan belum disimpan',e.message||String(e));}
  }
  async function saveOnly(id,value,cfg){
@@ -29731,15 +29788,16 @@ window.SIPINTAR_FITUR_NONAKTIF = {"pengawas":{"nonaktif":true,"aksi":["getPengaw
   if(!admin()){var gone=el('sip-ketuntasan-panel');if(gone)gone.remove();return;}
   var select=el('select-result-exam');if(!select||el('sip-ketuntasan-panel'))return;
   var box=document.createElement('section');box.id='sip-ketuntasan-panel';box.className='sip-ket-box';box.hidden=true;
-  box.innerHTML='<div class="sip-ket-head"><div><h4>Nilai Ketuntasan <span>khusus Admin</span></h4><p id="sip-ketuntasan-asal"></p></div><div class="sip-ket-controls"><label for="sip-ketuntasan-batas">Batas (0–100)</label><input id="sip-ketuntasan-batas" type="number" min="0" max="100" step="0.01" inputmode="decimal" required><button id="sip-ketuntasan-simpan" type="button">Simpan Batas Saja</button></div></div><p>Nilai akhir ≥ batas = <b>Tuntas</b>; di bawahnya = <b>Belum Tuntas</b>. Uraian yang belum selesai dikoreksi, peserta aktif atau data belum pasti = <b>Belum final</b>. Tidak mengubah nilai, Validasi, Capaian atau peringkat.</p><p id="sip-ketuntasan-pesan" role="status" aria-live="polite"></p>';
+  box.innerHTML='<div class="sip-ket-head"><div><h4>Nilai Ketuntasan <span>khusus Admin</span></h4><p id="sip-ketuntasan-asal"></p></div><div class="sip-ket-controls"><label id="sip-ketuntasan-batas-label" for="sip-ketuntasan-batas">Batas (0–100)</label><input id="sip-ketuntasan-batas" type="number" min="0" max="100" step="0.01" inputmode="decimal" required><button id="sip-ketuntasan-simpan" type="button">Simpan Batas Saja</button></div></div><p>Nilai akhir ≥ batas = <b>Tuntas</b>; di bawahnya = <b>Belum Tuntas</b>. Uraian yang belum selesai dikoreksi, peserta aktif atau data belum pasti = <b>Belum final</b>. Tidak mengubah nilai, Validasi, Capaian atau peringkat.</p><p id="sip-ketuntasan-pesan" role="status" aria-live="polite"></p>';
   var card=select.closest('.dash-card');(card||select.parentElement).appendChild(box);
-  el('sip-ketuntasan-simpan').addEventListener('click',function(){var input=el('sip-ketuntasan-batas'),n=angka(input.value);if(n===null){input.focus();el('sip-ketuntasan-pesan').textContent='Isi angka 0–100, maksimal dua desimal. Kolom kosong bukan nilai 0.';return;}saveOnly(S.panelId,n,S.panelCfg);});
+  el('sip-ketuntasan-simpan').addEventListener('click',function(){var input=el('sip-ketuntasan-batas'),n=angka(input.value,S.panelCfg&&S.panelCfg.satuan==='poin');if(n===null){input.focus();el('sip-ketuntasan-pesan').textContent='Isi batas '+unit(S.panelCfg)+', maksimal dua desimal. Kolom kosong bukan nilai 0.';return;}saveOnly(S.panelId,n,S.panelCfg);});
  }
  function paintPanel(id,cfg,force){
   panel();var p=el('sip-ketuntasan-panel');if(!p)return;p.hidden=!id;if(!id){S.panelId='';S.panelCfg=null;return;}
+  var pointInput=el('sip-ketuntasan-batas'),pointLabel=el('sip-ketuntasan-batas-label');if(cfg&&cfg.satuan==='poin'){pointInput.removeAttribute('max');pointLabel.textContent='Batas (poin)';}else{pointInput.max='100';pointLabel.textContent='Batas (0–100)';}
   var changed=S.panelId!==id||!S.panelCfg||!cfg||S.panelCfg.sourceHash!==cfg.sourceHash;S.panelId=id;S.panelCfg=cfg||null;
-  if(changed||force){var input=el('sip-ketuntasan-batas');input.value=cfg&&typeof cfg.batas==='number'?String(cfg.batas):'';el('sip-ketuntasan-pesan').textContent=cfg&&!cfg.valid?cfg.message:'';}
-  el('sip-ketuntasan-asal').textContent=cfg?'Batas saat ini: '+fmt(cfg.batas)+(cfg.sumber==='bawaan'?' · bawaan 75 (belum disimpan khusus)':' · tersimpan untuk mata ujian ini'):'Backend ketuntasan belum tersedia. Pasang backend paket 63, lalu perbarui data Admin.';panelBusy(S.busy);
+  if(changed||force){var input=el('sip-ketuntasan-batas');input.value=cfg&&typeof cfg.batas==='number'?String(cfg.batas):cfg&&cfg.satuan==='poin'?'75':'';el('sip-ketuntasan-pesan').textContent=cfg&&!cfg.valid?cfg.message:'';}
+  el('sip-ketuntasan-asal').textContent=cfg?'Batas saat ini: '+fmt(cfg.batas)+' '+unit(cfg)+(cfg.sumber==='bawaan'?' · bawaan 75 (belum disimpan khusus)':cfg.sumber==='belum-diisi'?' · belum diisi manual (isian awal75 dapat diubah)':' · tersimpan untuk mata ujian ini'):'Backend ketuntasan belum tersedia. Pasang backend paket 63, lalu perbarui data Admin.';panelBusy(S.busy);
  }
  window.renderResults=function(){var out=old.results&&old.results.apply(this,arguments);panel();return out;};
  window.loadResultsTable=function(id){
@@ -29753,7 +29811,7 @@ window.SIPINTAR_FITUR_NONAKTIF = {"pengawas":{"nonaktif":true,"aksi":["getPengaw
   var th=document.createElement('th');th.className='sip-ket-th';th.textContent='Ketuntasan';heads[index].after(th);
   table.querySelectorAll('tbody tr[data-sip-ketuntasan-response]').forEach(function(tr){var r=by[tr.getAttribute('data-sip-ketuntasan-response')],k=r&&r.ketuntasan,cell=document.createElement('td');cell.className='sip-ket-td';
    var status=k&&k.versi==='1.0.0'?k.status:'Belum tersedia',tone=status==='Tuntas'?'yes':status==='Belum Tuntas'?'no':'wait';
-   cell.innerHTML='<span class="sip-ket-status '+tone+'">'+esc(status)+'</span><small>'+(k?'Batas '+esc(fmt(k.batas)):'Pasang backend 63')+'</small>';cell.title=k&&k.alasan||'Muat ulang data Admin setelah backend tersedia.';tr.cells[index].after(cell);
+   cell.innerHTML='<span class="sip-ket-status '+tone+'">'+esc(status)+'</span><small>'+(k?'Batas '+esc(fmt(k.batas))+(k.satuan==='poin'?' poin · maks. '+esc(fmt(k.maxPoints)):''):'Pasang backend 63')+'</small>';cell.title=k?(k.alasan+' '+(k.peringatan||'')):'Muat ulang data Admin setelah backend tersedia.';tr.cells[index].after(cell);
    var score=tr.cells[index].firstElementChild;if(score&&k&&!/^curang$/i.test(String(r.status))){score.style.color=status==='Tuntas'?'#047857':status==='Belum Tuntas'?'#b91c1c':'#64748b';}
   });
  }
@@ -29764,13 +29822,118 @@ window.SIPINTAR_FITUR_NONAKTIF = {"pengawas":{"nonaktif":true,"aksi":["getPengaw
   var changed=!!(S.actor&&S.actor!==actor());if(admin()&&!changed)return;
   if(el('sip-ketuntasan-panel'))el('sip-ketuntasan-panel').remove();if(el('sip-ketuntasan-form'))el('sip-ketuntasan-form').remove();
   document.querySelectorAll('.sip-ket-schedule,.sip-ket-th,.sip-ket-td').forEach(function(n){n.remove();});
-  if(changed){S.seq++;S.busy=false;S.panelCfg=null;S.panelId='';S.formExam=null;S.cap=null;S.actor='';}
+  if(changed){S.seq++;S.busy=false;S.panelCfg=null;S.panelId='';S.formExam=null;S.cap=null;S.rawCap=false;S.actor='';}
  },400);
  var style=document.createElement('style');style.id='sip-ketuntasan-style';style.textContent='.sip-ket-box{border:1px solid #a5b4fc;background:#eef2ff;border-radius:12px;padding:15px;color:#334155;max-width:100%;min-width:0}.sip-ket-box[hidden]{display:none!important}#sip-ketuntasan-panel{margin-top:16px}.sip-ket-box label,.sip-ket-box h4{font-size:14px;font-weight:800;display:block;margin:0 0 7px;color:#312e81}.sip-ket-box label span,.sip-ket-box h4 span{font-size:11px;font-weight:600;color:#6366f1;display:inline-block;margin-left:7px}.sip-ket-box input[type=number]{width:140px;max-width:100%;padding:9px 11px;border:1px solid #a5b4fc;border-radius:8px;background:#fff;color:#1e293b;font-size:17px;font-weight:750}.sip-ket-box input:focus{outline:3px solid #c7d2fe}.sip-ket-box p{font-size:12px;line-height:1.65;margin:7px 0 0;overflow-wrap:anywhere}.sip-ket-box button{border:1px solid #4f46e5;border-radius:8px;padding:9px 12px;background:#4f46e5;color:white;font-size:12px;font-weight:750}.sip-ket-box button:disabled,.sip-ket-box input:disabled{opacity:.55;cursor:not-allowed}.sip-ket-head{display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}.sip-ket-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.sip-ket-controls label{font-size:11px;margin:0}.sip-ket-controls input[type=number]{width:105px}.sip-ket-schedule{margin:9px 0 0;font-size:11px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;color:#4338ca}.sip-ket-schedule button{padding:4px 7px;border:1px solid #c7d2fe;border-radius:6px;background:#eef2ff;font-weight:750;white-space:nowrap}.sip-ket-th{padding:16px 12px;min-width:135px;white-space:nowrap}.sip-ket-td{padding:14px 12px;min-width:135px}.sip-ket-status{display:inline-block;font-size:11px;font-weight:800;padding:5px 8px;border-radius:999px;white-space:nowrap}.sip-ket-status.yes{background:#d1fae5;color:#065f46}.sip-ket-status.no{background:#fee2e2;color:#991b1b}.sip-ket-status.wait{background:#f1f5f9;color:#475569}.sip-ket-td small{display:block;color:#64748b;font-size:10px;margin-top:5px}#sip-ketuntasan-pesan{font-weight:700;color:#92400e}@media(max-width:500px){.sip-ket-box{padding:12px}.sip-ket-controls{width:100%;gap:6px}.sip-ket-controls button{flex:1}.sip-ket-box label span{display:block;margin:4px 0 0}}';document.head.appendChild(style);
 })();
 
   </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a5d4162a6f60fd96',t:'MTc5NTE0MjM5MQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a5d4162a6f60fd96',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+
+  <!-- POIN MENTAH BANK SOAL, MAKSIMUM PER PAKET DAN KETUNTASAN POIN MANUAL ADMIN · sumber: web/skor-bank.js -->
+  <script id="sipintar-skor-bank">
+/* POIN ASLI BANK SOAL v1.0.0 — paket65. Tambahan UI, tanpa regrade/migrasi.
+   Nilai utama & ranking = poin mentah. Maksimum selalu ditulis eksplisit.
+   Kebijakan lama tidak diberi label seolah-olah sudah memakai rumus baru. */
+(function(){
+ 'use strict';
+ if(window.SIPINTAR_SKOR_BANK_VERSI)return;window.SIPINTAR_SKOR_BANK_VERSI='1.0.0';
+ var POLICY='poin-bank-v1',S={cap:null,probe:null,busy:false,exam:null,pack:null,actor:'',stamp:''};
+ var old={exams:window.renderExamForm,results:window.renderResults,load:window.loadResultsTable,table:window.renderInternalTable,open:window.openExamModal,submit:window.handleExamSubmit,question:window.renderQuestion};
+ function el(id){return document.getElementById(id);}
+ function user(){try{return typeof currentUser!=='undefined'?currentUser:window.currentUser;}catch(e){return null;}}
+ function admin(){var u=user();return !!(u&&u.userID&&u.token&&u.role==='Admin'&&!u._sipPeranTampilan);}
+ function actor(){var u=user();return u?String(u.userID)+'|'+String(u.token)+'|'+String(u.role)+'|'+String(u._sipPeranTampilan||''):'';}
+ function list(){try{return Array.isArray(cachedExams)?cachedExams:[];}catch(e){return [];}}
+ function find(id){return list().filter(function(ex){return String(ex.id)===String(id);})[0];}
+ function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+ function num(n){return typeof n==='number'&&isFinite(n)?String(Math.round((n+Number.EPSILON)*10000)/10000).replace('.',','):'—';}
+ function api(name,args){return new Promise(function(ok,no){try{var r=google.script.run.withSuccessHandler(ok).withFailureHandler(no);r[name].apply(r,args||[]);}catch(e){no(e);}});}
+ function supports(){if(S.cap!==null)return Promise.resolve(S.cap);if(S.probe)return S.probe;var who=actor();S.probe=api('apiInfo',[]).then(function(info){if(actor()!==who)return false;S.cap=!!(info&&info.skorBank&&info.skorBank.policy===POLICY);return S.cap;}).catch(function(){return false;}).finally(function(){S.probe=null;});return S.probe;}
+ window.sipSkorBankDukungan_=supports;
+ function warn(title,msg){if(window.Swal)Swal.fire(title,msg,'warning');}
+ window.sipSkorBankLabel_=function(row,key){
+  row=row||{};key=key||'score';var value=row[key];if(value===null||value===undefined||value==='')return '—';
+  if(row.scoreScale!==POLICY)return String(value);
+  if(row.pending)return '— / '+num(row.maxPoints)+' · belum kumpul';
+  if(row.scoringValid===false)return 'Periksa poin';
+  return num(Number(value))+' / '+num(row.maxPoints)+(row.essayComplete===false?' · sementara':'');
+ };
+ function guide(cfg){
+  var g=cfg&&cfg.pedoman;if(!g||!g.valid)return g&&g.message||'Isi dan periksa Bank Soal untuk mengetahui maksimum poin.';
+  return 'Total poin seluruh Bank Soal: '+num(g.totalBankPoints)+'. Paket peserta: '+g.jumlahSoal+' soal; maksimum '+(g.bervariasi?num(g.minMaxPoints)+'–'+num(g.maxMaxPoints):num(g.maxMaxPoints))+' poin'+(g.bervariasi?' sesuai soal terpilih.':' (jumlah poin soal paket).');
+ }
+ function description(ex){var c=ex&&ex.skorBankConfig;if(!c)return '<p>Skema belum terkonfirmasi. Pasang backend paket65, lalu muat ulang data Admin.</p>';
+  return '<strong>'+(c.aktif?'Poin asli Bank Soal · nilai utama tanpa konversi100':'Ujian lama · nilai skala0–100')+'</strong><p>'+esc(c.message||'')+'</p>'+(c.aktif?'<p>'+esc(guide(c))+'</p><p>Peringkat membandingkan <b>poin mentah</b>, bukan persentase. Soal kosong tetap masuk maksimum. Batas ketuntasan diisi manual dalam poin oleh Admin.</p>':'');
+ }
+ function warningThreshold(ex){var c=ex&&ex.skorBankConfig,k=ex&&ex.ketuntasanConfig,g=c&&c.pedoman;if(!c||!c.aktif||!k||typeof k.batas!=='number'||!g||!g.valid)return '';
+  if(k.batas>g.minMaxPoints)return '<p class="sip-skor-warning">Batas '+esc(num(k.batas))+' poin melebihi maksimum '+esc(num(g.minMaxPoints))+' poin pada '+(g.bervariasi?'sebagian kemungkinan paket':'paket ini')+'. Paket tersebut tidak dapat mencapai ketuntasan. Periksa batas/kuota sebelum ujian; sistem tidak mengubah skor atau bobot agar batas tercapai.</p>';
+  return '';
+ }
+ function selected(){return el('select-result-exam')&&el('select-result-exam').value||'';}
+ function panel(){
+  if(!admin()){document.querySelectorAll('.sip-skor-bank-admin').forEach(function(n){n.remove();});return;}
+  var id=selected(),select=el('select-result-exam'),ex=find(id),cfg=ex&&ex.skorBankConfig;
+  if(select){var box=el('sip-skor-bank-panel');if(!box){box=document.createElement('section');box.id='sip-skor-bank-panel';box.className='sip-skor-bank-admin sip-skor-box';(select.closest('.dash-card')||select.parentElement).appendChild(box);}box.hidden=!id;
+   var stamp=JSON.stringify([id,cfg,ex&&ex.ketuntasanConfig]);if(box.getAttribute('data-stamp')!==stamp){box.setAttribute('data-stamp',stamp);box.innerHTML=description(ex)+warningThreshold(ex);if(cfg&&cfg.bolehAktifkan){var b=document.createElement('button');b.type='button';b.textContent='Gunakan Poin Bank Soal';b.addEventListener('click',function(){activate(id);});box.appendChild(b);}}
+   var regrade=el('btn-regrade-exam');if(regrade&&cfg&&cfg.aktif){regrade.classList.add('hidden');regrade.title='Skema poin tidak menjalankan koreksi massal otomatis.';}
+  }
+  document.querySelectorAll('#admin-content .exam-row').forEach(function(tr){
+   var tag=tr.querySelector('[data-sip-ketuntasan-exam]'),eid=tag&&tag.getAttribute('data-sip-ketuntasan-exam'),e=find(eid),c=e&&e.skorBankConfig;if(!eid||!c)return;var stamp=JSON.stringify(c),box=tr.querySelector('.sip-skor-bank-schedule');if(box&&box.getAttribute('data-stamp')===stamp)return;
+   if(!box){box=document.createElement('div');box.className='sip-skor-bank-admin sip-skor-bank-schedule';tr.cells[1].appendChild(box);}box.setAttribute('data-stamp',stamp);box.textContent=c.aktif?'Skor Bank Soal · '+guide(c):c.terkunci?'Skala lama dipertahankan · sudah digunakan':'Skala lama · belum digunakan';
+   if(c.bolehAktifkan){var b=document.createElement('button');b.type='button';b.textContent='Gunakan Poin Bank Soal';b.addEventListener('click',function(){activate(eid);});box.appendChild(b);}
+  });
+ }
+ async function refresh(){var u=user(),who=actor(),xs=await api('getExamList',[u.userID,u.token]);if(!admin()||who!==actor()||!Array.isArray(xs))return false;try{cachedExams=xs;}catch(e){}return true;}
+ async function activate(id){
+  if(!admin()||S.busy)return;var who=actor(),confirmed=false;if(!await supports()){if(who===actor())warn('Backend belum sesuai','Pasang backend paket65 sebelum mengaktifkan poin mentah. Tidak mengubah nilai/paket.');return;}
+  try{
+   await refresh();if(!admin()||who!==actor())return;var ex=find(id),c=ex&&ex.skorBankConfig;if(!c||!c.bolehAktifkan)throw new Error(c&&c.message||'Ujian belum dapat dialihkan.');
+   var choice=await Swal.fire({title:'Gunakan poin asli Bank Soal?',text:(ex.subject||id)+'. Hanya untuk ujian yang belum digunakan. Nilai utama dan peringkat menjadi poin mentah; maksimum boleh berbeda antarpaket. Ketuntasan wajib diperiksa/diisi dalam poin. Materi/bab harus dihitung, disimpan dan dirilis ulang. Tidak menghitung ulang hasil lama.',icon:'warning',showCancelButton:true,confirmButtonText:'Aktifkan Skema Poin',cancelButtonText:'Batal'});if(!choice.isConfirmed||!admin()||actor()!==who)return;
+   S.busy=true;var u=user(),res=await api('updateExam',[{examId:id,skorBankOnly:true,skemaSkor:POLICY,skorBankSourceHash:c.sourceHash},u.userID,u.token]);if(actor()!==who||!admin())return;if(!res||!res.success||!res.skorBankOnly)throw new Error(res&&res.message||'Perubahan belum terkonfirmasi.');confirmed=true;
+   await refresh();if(actor()!==who||!admin())return;
+   if(selected()===id&&typeof window.loadResultsTable==='function')window.loadResultsTable(id);else if(document.querySelector('#admin-content .exam-row')&&typeof window.renderExamForm==='function')window.renderExamForm(el('admin-content'));panel();Swal.fire('Skema poin aktif',res.message,'success');
+  }catch(e){if(admin()&&who===actor())warn(confirmed?'Skema tersimpan; perbarui tampilan':'Skema belum diubah',confirmed?'Backend sudah mengonfirmasi aktivasi. Muat ulang daftar Admin untuk memeriksa. Tidak perlu mengaktifkan ulang atau me-refresh siswa.':e.message||String(e));}finally{S.busy=false;}
+ }
+ function form(data){
+  if(!admin())return;var f=el('examForm');if(!f)return;var isNew=!data||!data.id,ex=isNew?null:find(data.id)||data,c=ex&&ex.skorBankConfig,raw=isNew||!!(c&&c.aktif),hidden=el('sip-skor-form-policy');
+  if(!hidden){hidden=document.createElement('input');hidden.type='hidden';hidden.id='sip-skor-form-policy';f.appendChild(hidden);}if(isNew){hidden.name='skemaSkor';hidden.value=POLICY;}else{hidden.removeAttribute('name');hidden.value='';}
+  var note=el('sip-skor-bank-form');if(!note){note=document.createElement('section');note.id='sip-skor-bank-form';note.className='sip-skor-bank-admin sip-skor-box';f.prepend(note);}
+  note.innerHTML=isNew?'<strong>Ujian baru: poin asli Bank Soal</strong><p>Nilai utama = jumlah poin yang diperoleh. Maksimum = jumlah poin soal yang diterima peserta, bukan selalu100. Acak tidak meratakan bobot. Peringkat memakai poin mentah. Isi batas ketuntasan manual sesudah maksimum soal diketahui.</p>':description(ex)+warningThreshold(ex);S.exam=data||null;
+  if(raw&&el('input-nilai-ketuntasan'))el('input-nilai-ketuntasan').removeAttribute('max');supports();
+ }
+ window.sipSkorBankAcakRaw_=function(prefix){var ex=prefix==='rcm'?find(el('rc-modal-exam')&&el('rc-modal-exam').value):S.exam;if(prefix==='rc'&&(!ex||!ex.id))return true;ex=ex&&(find(ex.id)||ex);return !!(ex&&ex.skorBankConfig&&ex.skorBankConfig.aktif);};
+ window.openExamModal=function(data){S.exam=data||null;var out=old.open&&old.open.apply(this,arguments);form(data);return out;};
+ window.handleExamSubmit=function(e){
+  if(admin()&&el('sip-skor-form-policy')&&el('sip-skor-form-policy').name==='skemaSkor'&&S.cap!==true){if(e){e.preventDefault();e.stopPropagation();}supports();warn('Konfirmasi backend','Dukungan skema poin belum terkonfirmasi. Pasang backend65, buka ulang form Admin, lalu simpan. Data ujian belum dikirim.');return false;}
+  return old.submit&&old.submit.apply(this,arguments);
+ };
+ window.renderExamForm=function(){var out=old.exams&&old.exams.apply(this,arguments);panel();return out;};
+ window.renderResults=function(){var out=old.results&&old.results.apply(this,arguments);panel();return out;};
+ window.loadResultsTable=function(){var out=old.load&&old.load.apply(this,arguments);panel();return out;};
+ window.renderInternalTable=function(){var out=old.table&&old.table.apply(this,arguments);panel();return out;};
+ window.sipSkorBankMuat_=function(res){S.pack=res&&res.scoreScale===POLICY?{maxPoints:res.maxPoints}:null;};
+ window.renderQuestion=function(index){var out=old.question&&old.question.apply(this,arguments);try{var q=questions[index],box=el('question-container');if(q&&q.scoreScale===POLICY&&box){var note=document.createElement('div');note.id='sip-skor-soal';note.className='sip-skor-question';note.textContent='Maksimum soal ini: '+num(q.maxPoint)+' poin · Maksimum paket: '+num(S.pack&&S.pack.maxPoints)+' poin';box.prepend(note);}}catch(e){}return out;};
+ window.sipSkorBankRing_=function(it){var show=it.showNilai&&it.score!=null&&it.scoringValid!==false;return '<div class="sip-skor-student"><span>'+(show?esc(num(Number(it.score))):'—')+'</span><small>'+(show?'dari maksimum '+esc(num(it.maxPoints))+' poin':'Hasil belum tersedia')+'</small><p>'+(show&&it.essayComplete===false?'Sementara · uraian menunggu koreksi':'Poin asli Bank Soal')+'</p></div>';};
+ window.sipSkorBankHasilHalaman_=function(res){
+  var circle=el('result-score-circle'),label=el('result-score-label'),note=el('result-essay-note'),box=el('result-detail-container');if(circle){circle.textContent=res.showExamResult===false?'—':sipSkorBankLabel_(res,'finalScore');circle.style.fontSize='24px';circle.className='bg-indigo-500 text-white rounded-2xl p-5';}
+  if(label)label.textContent=res.showExamResult===false?'Hasil disembunyikan sesuai pengaturan ujian.':'Poin mentah sesuai Bank Soal; maksimum mengikuti paketmu.';if(note)note.textContent=res.showExamResult!==false&&res.essayComplete===false?'Nilai sementara; uraian menunggu koreksi guru.':'';if(box){box.classList.remove('hidden');box.textContent='Detail jawaban yang aman tersedia melalui menu Nilai Saya.';}
+ };
+ var style=document.createElement('style');style.id='sip-skor-bank-style';style.textContent='.sip-skor-box{margin:14px 0;border:1px solid #93c5fd;background:#eff6ff;color:#1e3a5f;padding:14px 16px;border-radius:12px;font:13px/1.65 system-ui;overflow-wrap:anywhere;min-width:0}.sip-skor-box[hidden]{display:none!important}.sip-skor-box strong{font-size:14px;color:#1e40af}.sip-skor-box p{margin:6px 0}.sip-skor-box button,.sip-skor-bank-schedule button{display:inline-block;padding:8px 12px;border:1px solid #2563eb;background:white;color:#1d4ed8;border-radius:8px;font-size:12px;font-weight:750;margin-top:7px}.sip-skor-warning{padding:9px 12px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;color:#92400e}.sip-skor-bank-schedule{font-size:11px;line-height:1.55;margin-top:8px;color:#1e40af;max-width:430px}.sip-skor-bank-schedule button{display:block;padding:5px 9px}.sip-skor-question{padding:10px 13px;margin-bottom:15px;border:1px solid #bfdbfe;background:#eff6ff;border-radius:9px;font-size:12px;font-weight:700;color:#1e40af;line-height:1.6}.sip-skor-student{text-align:center;margin:10px auto 15px;padding:20px 15px;border:1px solid #c7d2fe;border-radius:20px;background:#eef2ff;max-width:280px}.sip-skor-student span{display:block;font-size:40px;font-weight:900;color:#312e81;line-height:1.15}.sip-skor-student small{display:block;font-size:13px;font-weight:700;color:#4338ca;margin-top:7px}.sip-skor-student p{font-size:11px;color:#64748b;margin-top:6px}.sip-poin-lama-warning{font-size:11px;line-height:1.6;color:#92400e;background:#fffbeb;padding:9px;border-radius:7px}';document.head.appendChild(style);
+ /* Hub bawaan masih flex-row di HP: nav w-full mendorong nilai dan tombol
+    Details keluar layar. Perbaikan dibatasi pada tab Nilai; tidak menyentuh
+    navigasi/handler ujian, sesi, atau tab lain (seperti pengaman tab Kisi). */
+ function studentLayout(){var hub=el('page-siswa-hub'),pane=el('siswa-tab-nilai');if(hub&&pane)hub.classList.toggle('sip-skor-nilai-aktif',!pane.classList.contains('hidden'));}
+ /* Panel Details memang bertema gelap, sedangkan wadah Nilai berwarna
+    terang. Beri latar panelnya sendiri; kartu rekomendasi asli yang sengaja
+    disembunyikan konfigurasi tetap disembunyikan, tidak dibuka kembali. */
+ style.textContent+='#siswa-tab-nilai>#sip-nilai-saya{background:#0f1b33;border:1px solid #334155;border-radius:18px;padding:16px;color:#e6eefc}#sip-nilai-saya .sip-nilai-angka{line-height:1.3;overflow-wrap:anywhere}#sip-nilai-saya .sip-nilai-ket{color:#cbd5e1}.sip-skor-unit{display:block;font-size:10px;font-weight:600;line-height:1.5;color:#cbd5e1;margin-top:3px}';
+ style.textContent+='@media(max-width:639px){#page-siswa-hub.sip-skor-nilai-aktif>div.flex{flex-direction:column;min-width:0}#page-siswa-hub.sip-skor-nilai-aktif #siswa-side-nav{flex:0 0 auto;width:100%;max-width:100%;min-height:44px;position:relative;bottom:auto;align-items:flex-start}#page-siswa-hub.sip-skor-nilai-aktif>div.flex>main{min-width:0;width:100%;flex:1 1 auto}}';
+ studentLayout();var nilaiPane=el('siswa-tab-nilai');if(nilaiPane&&window.MutationObserver)new MutationObserver(studentLayout).observe(nilaiPane,{attributes:true,attributeFilter:['class']});
+ setInterval(function(){if(S.actor&&S.actor!==actor()){S.cap=null;S.exam=null;S.pack=null;S.busy=false;}S.actor=actor();panel();},800);
+})();
+
+  </script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6711f0b684e88ff',t:'MTc5Njc4OTAxOQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6711f0b684e88ff',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 <!-- Lisensi MathJax tertanam:
 
                                  Apache License
