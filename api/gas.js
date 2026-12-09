@@ -30,6 +30,7 @@ var CADANGAN_GAS_URL =
 
 var TIMEOUT_MS = 55000;                       /* batas tunggu ke Google */
 var API_VERSION = '1.0.0';
+var PROXY_VERSION = '1.0.1';                 /* hotfix66 */
 
 /* -------------------------------------------------------------------------- */
 
@@ -68,22 +69,31 @@ function ambilQuery(req) {
   return out;
 }
 
-async function panggilGas(url, opsi) {
-  var ctl = new AbortController();
-  var timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, TIMEOUT_MS);
-  try {
-    var r = await fetch(url, {
-      method: opsi.method,
-      headers: opsi.headers,
-      body: opsi.body,
-      redirect: 'follow',
-      signal: ctl.signal
+function panggilGas(url, opsi) {
+  /* Batas keras meliputi HEADER + BODY, juga jika fetch/stream gagal mematuhi
+     abort. Tidak pernah mengulang POST setelah hasil pengiriman tidak pasti. */
+  return new Promise(function (resolve, reject) {
+    var ctl = new AbortController(), selesai = false;
+    var timer = setTimeout(function () {
+      if (selesai) return;
+      selesai = true;
+      try { ctl.abort(); } catch (ignored) {}
+      var e = new Error('Apps Script tidak merespons lengkap dalam ' + Math.round(TIMEOUT_MS / 1000) + ' detik.');
+      e.name = 'AbortError'; e.timeout = true;
+      reject(e);
+    }, TIMEOUT_MS);
+    Promise.resolve().then(function () {
+      return fetch(url, { method: opsi.method, headers: opsi.headers, body: opsi.body, redirect: 'follow', signal: ctl.signal });
+    }).then(function (r) {
+      return r.text().then(function (teks) { return { status: r.status, teks: teks }; });
+    }).then(function (out) {
+      if (selesai) return;
+      selesai = true; clearTimeout(timer); resolve(out);
+    }, function (e) {
+      if (selesai) return;
+      selesai = true; clearTimeout(timer); reject(e);
     });
-    var teks = await r.text();
-    return { status: r.status, teks: teks };
-  } finally {
-    clearTimeout(timer);
-  }
+  });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -115,7 +125,7 @@ module.exports = async function handler(req, res) {
   if (q.health === '1' && req.method === 'GET') {
     return kirimJson(res, 200, {
       ok: true,
-      data: { proxy: 'hidup', gas: gasUrl.replace(/\/(exec|dev).*$/, '/exec'), api: API_VERSION },
+      data: { proxy: 'hidup', gas: gasUrl.replace(/\/(exec|dev).*$/, '/exec'), api: API_VERSION, proxyVersion: PROXY_VERSION, hotfix: '66', upstreamTimeoutMs: TIMEOUT_MS },
       meta: { via: 'proxy' }
     });
   }
@@ -136,8 +146,8 @@ module.exports = async function handler(req, res) {
     } catch (e) {
       return kirimJson(res, 200, {
         ok: false,
-        error: { message: 'Proxy tidak dapat menghubungi Apps Script: ' + (e.message || e) },
-        meta: { via: 'proxy', api: API_VERSION }
+        error: { message: 'Proxy tidak dapat menghubungi Apps Script: ' + (e.message || e), code: (e.timeout || e.name === 'AbortError') ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_NETWORK', timeout: !!(e.timeout || e.name === 'AbortError') },
+        meta: { via: 'proxy', api: API_VERSION, proxyVersion: PROXY_VERSION, action: action }
       });
     }
   }
@@ -171,9 +181,9 @@ module.exports = async function handler(req, res) {
             message: 'Apps Script tidak mengembalikan JSON. Periksa: (1) deploy ulang ' +
                      'dengan "New version" setelah mengganti code.gs, (2) Execute as = Me, ' +
                      'Who has access = Anyone, (3) URL /exec benar.',
-            cuplikan: teks.substring(0, 200)
+            cuplikan: teks.substring(0, 200), code: 'UPSTREAM_NON_JSON'
           },
-          meta: { via: 'proxy', api: API_VERSION, action: aksi, status: out.status }
+          meta: { via: 'proxy', api: API_VERSION, proxyVersion: PROXY_VERSION, action: aksi, status: out.status, outcomeUnknown: aksi === 'saveDashboardInfo' }
         });
       }
       res.statusCode = 200;
@@ -187,8 +197,8 @@ module.exports = async function handler(req, res) {
         : ('Gagal menghubungi Apps Script: ' + (e.message || e));
       return kirimJson(res, 200, {
         ok: false,
-        error: { message: pesan },
-        meta: { via: 'proxy', api: API_VERSION, action: aksi }
+        error: { message: pesan, code: (e.timeout || e.name === 'AbortError') ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_NETWORK', timeout: !!(e.timeout || e.name === 'AbortError') },
+        meta: { via: 'proxy', api: API_VERSION, proxyVersion: PROXY_VERSION, action: aksi, outcomeUnknown: aksi === 'saveDashboardInfo' }
       });
     }
   }
